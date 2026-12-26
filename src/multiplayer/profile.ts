@@ -1,0 +1,427 @@
+/**
+ * Gestión de perfil de jugador (nombre, avatar vectorial, ELO, monedas, tienda e historial).
+ */
+
+import { get, ref, set } from 'firebase/database';
+import { DEFAULT_ELO, calculateEloUpdate } from '../engine';
+import { getFirebaseAuth, getRealtimeDb } from './firebase';
+import {
+  SeasonBadge,
+  calculateSeasonResetElo,
+  getCurrentSeason,
+  getSeasonRewardCoins,
+} from './season';
+import { getShopItem } from './shop';
+
+export interface MatchRecord {
+  id: string;
+  dateIso: string;
+  mode: 'local' | 'ai' | 'online-private' | 'online-ranked';
+  opponentName: string;
+  opponentElo?: number;
+  result: 'win' | 'loss' | 'draw';
+  eloDelta?: number;
+  turns: number;
+}
+
+export type AvatarId =
+  | 'shield'
+  | 'crown'
+  | 'compass'
+  | 'zap'
+  | 'hexagon'
+  | 'flame'
+  | 'gem'
+  | 'target'
+  | 'swords'
+  | 'star'
+  | 'rocket'
+  | 'trophy';
+
+export const BASE_AVATARS: AvatarId[] = [
+  'shield',
+  'crown',
+  'compass',
+  'zap',
+  'hexagon',
+  'flame',
+  'gem',
+  'target',
+];
+
+export interface PlayerProfile {
+  id: string;
+  name: string;
+  email?: string;
+  isRegistered?: boolean;
+  countryCode?: string;
+  seasonId?: string;
+  seasonBadges?: SeasonBadge[];
+  avatar: AvatarId;
+  elo: number;
+  coins: number;
+  winStreak: number;
+  ownedItems: string[];
+  equippedTitle: string;
+  equippedTheme: string;
+  equippedEffect: string;
+  gamesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  history: MatchRecord[];
+}
+
+const STORAGE_KEY = 'trama_player_profile_v4';
+const INITIAL_COINS = 100;
+
+function generateLocalId(): string {
+  return 'p_' + Math.random().toString(36).slice(2, 10);
+}
+
+/** Carga el perfil guardado o crea uno nuevo con 99999 monedas para pruebas. */
+export function loadProfile(): PlayerProfile {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+      if (parsed && parsed.name && typeof parsed.elo === 'number') {
+        return {
+          id: parsed.id ?? generateLocalId(),
+          name: parsed.name,
+          countryCode: parsed.countryCode,
+          seasonId: parsed.seasonId ?? getCurrentSeason().id,
+          seasonBadges: Array.isArray(parsed.seasonBadges) ? parsed.seasonBadges : [],
+          avatar: (parsed.avatar as AvatarId) ?? 'shield',
+          elo: parsed.elo,
+          coins: typeof parsed.coins === 'number' ? parsed.coins : INITIAL_COINS,
+          winStreak: typeof parsed.winStreak === 'number' ? parsed.winStreak : 0,
+          ownedItems: Array.isArray(parsed.ownedItems)
+            ? parsed.ownedItems
+            : ['title_default', 'theme_default', 'effect_classic'],
+          equippedTitle: parsed.equippedTitle ?? 'title_default',
+          equippedTheme: parsed.equippedTheme ?? 'theme_default',
+          equippedEffect: parsed.equippedEffect ?? 'effect_classic',
+          gamesPlayed: parsed.gamesPlayed ?? 0,
+          wins: parsed.wins ?? 0,
+          losses: parsed.losses ?? 0,
+          draws: parsed.draws ?? 0,
+          history: Array.isArray(parsed.history) ? parsed.history : [],
+        };
+      }
+    }
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+
+  const defaultProfile: PlayerProfile = {
+    id: generateLocalId(),
+    name: 'Estratega',
+    seasonId: getCurrentSeason().id,
+    seasonBadges: [],
+    avatar: 'shield',
+    elo: DEFAULT_ELO,
+    coins: INITIAL_COINS,
+    winStreak: 0,
+    ownedItems: ['title_default', 'theme_default', 'effect_classic'],
+    equippedTitle: 'title_default',
+    equippedTheme: 'theme_default',
+    equippedEffect: 'effect_classic',
+    gamesPlayed: 0,
+    wins: 0,
+    losses: 0,
+    draws: 0,
+    history: [],
+  };
+  saveProfile(defaultProfile);
+  return defaultProfile;
+}
+
+export function saveProfile(profile: PlayerProfile): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignorar errores de cuota
+  }
+  void syncProfileToCloud(profile);
+}
+
+/** Borra el progreso local y devuelve un perfil nuevo con los valores iniciales. */
+export function resetProfile(): PlayerProfile {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+  const fresh: PlayerProfile = {
+    id: generateLocalId(),
+    name: 'Estratega',
+    avatar: 'shield',
+    elo: DEFAULT_ELO,
+    coins: INITIAL_COINS,
+    winStreak: 0,
+    ownedItems: ['title_default', 'theme_default', 'effect_classic'],
+    equippedTitle: 'title_default',
+    equippedTheme: 'theme_default',
+    equippedEffect: 'effect_classic',
+    gamesPlayed: 0,
+    wins: 0,
+    losses: 0,
+    draws: 0,
+    history: [],
+  };
+  saveProfile(fresh);
+  return fresh;
+}
+
+async function syncProfileToCloud(profile: PlayerProfile): Promise<void> {
+  try {
+    const db = getRealtimeDb();
+    const auth = getFirebaseAuth();
+    const user = auth?.currentUser;
+    if (!db || !user || user.isAnonymous) return;
+
+    await set(ref(db, `players/${user.uid}`), {
+      name: profile.name,
+      email: user.email ?? profile.email ?? '',
+      isRegistered: true,
+      countryCode: profile.countryCode ?? 'PE',
+      seasonId: profile.seasonId ?? getCurrentSeason().id,
+      seasonBadges: profile.seasonBadges ?? [],
+      avatar: profile.avatar,
+      elo: profile.elo,
+      coins: profile.coins,
+      winStreak: profile.winStreak ?? 0,
+      ownedItems: profile.ownedItems,
+      equippedTitle: profile.equippedTitle,
+      equippedTheme: profile.equippedTheme,
+      equippedEffect: profile.equippedEffect,
+      gamesPlayed: profile.gamesPlayed,
+      wins: profile.wins,
+      losses: profile.losses,
+      draws: profile.draws,
+      history: profile.history.slice(0, 20),
+      updatedAt: Date.now(),
+    });
+  } catch {
+    // Sincronización silenciosa
+  }
+}
+
+/** Carga el progreso guardado en Firebase para una cuenta autenticada (o migra el actual). */
+export async function syncOrLoadCloudProfile(
+  uid: string,
+  displayName: string | null,
+  email: string | null,
+  localFallback: PlayerProfile
+): Promise<PlayerProfile> {
+  const db = getRealtimeDb();
+  const baseName = displayName?.trim() || email?.split('@')[0] || localFallback.name;
+
+  if (!db) {
+    const next: PlayerProfile = {
+      ...localFallback,
+      id: uid,
+      name: baseName,
+      email: email ?? undefined,
+      isRegistered: true,
+    };
+    saveProfile(next);
+    return next;
+  }
+
+  try {
+    const snap = await get(ref(db, `players/${uid}`));
+    if (snap.exists()) {
+      const cloud = snap.val() as Partial<PlayerProfile>;
+      const merged: PlayerProfile = {
+        id: uid,
+        name: cloud.name || baseName,
+        email: email ?? cloud.email,
+        isRegistered: true,
+        countryCode: cloud.countryCode ?? localFallback.countryCode,
+        seasonId: cloud.seasonId ?? getCurrentSeason().id,
+        seasonBadges: Array.isArray(cloud.seasonBadges)
+          ? cloud.seasonBadges
+          : localFallback.seasonBadges ?? [],
+        avatar: (cloud.avatar as AvatarId) ?? localFallback.avatar,
+        elo: typeof cloud.elo === 'number' ? cloud.elo : DEFAULT_ELO,
+        coins: typeof cloud.coins === 'number' ? cloud.coins : localFallback.coins,
+        winStreak: typeof cloud.winStreak === 'number' ? cloud.winStreak : localFallback.winStreak ?? 0,
+        ownedItems: Array.isArray(cloud.ownedItems)
+          ? cloud.ownedItems
+          : localFallback.ownedItems,
+        equippedTitle: cloud.equippedTitle ?? localFallback.equippedTitle,
+        equippedTheme: cloud.equippedTheme ?? localFallback.equippedTheme,
+        equippedEffect: cloud.equippedEffect ?? localFallback.equippedEffect,
+        gamesPlayed: cloud.gamesPlayed ?? 0,
+        wins: cloud.wins ?? 0,
+        losses: cloud.losses ?? 0,
+        draws: cloud.draws ?? 0,
+        history: Array.isArray(cloud.history) ? cloud.history : [],
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // Ignorar
+      }
+      return merged;
+    }
+  } catch {
+    // Si falla lectura, guardar el perfil inicial
+  }
+
+  const created: PlayerProfile = {
+    ...localFallback,
+    id: uid,
+    name: baseName,
+    email: email ?? undefined,
+    isRegistered: true,
+  };
+  saveProfile(created);
+  return created;
+}
+
+/** Compra y equipa un artículo (título con luz, icono, tema o efecto). */
+export function buyOrEquipShopItem(profile: PlayerProfile, itemId: string): PlayerProfile {
+  const item = getShopItem(itemId);
+  if (!item) return profile;
+
+  const alreadyOwned = profile.ownedItems.includes(itemId);
+  let nextCoins = profile.coins;
+  let nextOwned = profile.ownedItems;
+
+  if (!alreadyOwned) {
+    if (profile.coins < item.price) {
+      return profile;
+    }
+    nextCoins = profile.coins - item.price;
+    nextOwned = [...profile.ownedItems, itemId];
+  }
+
+  const updated: PlayerProfile = {
+    ...profile,
+    coins: nextCoins,
+    ownedItems: nextOwned,
+    equippedTitle: item.category === 'title' ? item.id : profile.equippedTitle,
+    equippedTheme: item.category === 'theme' ? item.id : profile.equippedTheme,
+    equippedEffect: item.category === 'effect' ? item.id : profile.equippedEffect,
+    avatar: item.category === 'icon' && item.iconId ? (item.iconId as AvatarId) : profile.avatar,
+  };
+
+  saveProfile(updated);
+  return updated;
+}
+
+/**
+ * Si cambió la temporada bimestral (cada 2 meses), otorga la insignia identificadora
+ * de la temporada anterior, monedas de premio y aplica soft-reset de ELO.
+ */
+export function applySeasonRolloverIfNeeded(
+  profile: PlayerProfile,
+  getLeagueName: (elo: number) => { name: string; color: string }
+): { profile: PlayerProfile; rewardedBadge: SeasonBadge | null; coinsBonus: number } {
+  const current = getCurrentSeason();
+  if (!profile.seasonId || profile.seasonId === current.id) {
+    return {
+      profile: profile.seasonId ? profile : { ...profile, seasonId: current.id },
+      rewardedBadge: null,
+      coinsBonus: 0,
+    };
+  }
+
+  const prevLeague = getLeagueName(profile.elo);
+  const coinsBonus = getSeasonRewardCoins(prevLeague.name);
+  const badge: SeasonBadge = {
+    seasonId: profile.seasonId,
+    label: `${prevLeague.name} ${profile.seasonId}`,
+    league: prevLeague.name,
+    elo: profile.elo,
+    color: prevLeague.color,
+  };
+
+  const updated: PlayerProfile = {
+    ...profile,
+    seasonId: current.id,
+    elo: calculateSeasonResetElo(profile.elo),
+    coins: profile.coins + coinsBonus,
+    seasonBadges: [badge, ...(profile.seasonBadges ?? [])].slice(0, 12),
+  };
+
+  saveProfile(updated);
+  return { profile: updated, rewardedBadge: badge, coinsBonus };
+}
+
+/** Calcula las monedas ganadas según la racha de victorias consecutivas (3 -> 5 -> 7 -> 10 -> 14). */
+export function getCoinsForStreak(newStreak: number): number {
+  if (newStreak <= 0) return 1; // Participación al perder
+  if (newStreak === 1) return 3;
+  if (newStreak === 2) return 5;
+  if (newStreak === 3) return 7;
+  if (newStreak === 4) return 10;
+  return 14;
+}
+
+export function recordMatchResult(
+  profile: PlayerProfile,
+  params: {
+    mode: MatchRecord['mode'];
+    opponentName: string;
+    opponentElo?: number;
+    result: 'win' | 'loss' | 'draw';
+    turns: number;
+    ranked?: boolean;
+  }
+): { updatedProfile: PlayerProfile; eloDelta: number; coinsEarned: number; newStreak: number } {
+  let eloDelta = 0;
+  let nextElo = profile.elo;
+
+  if (params.ranked && typeof params.opponentElo === 'number') {
+    const score: 0 | 0.5 | 1 =
+      params.result === 'win' ? 1 : params.result === 'draw' ? 0.5 : 0;
+    const eloRes = calculateEloUpdate(
+      profile.elo,
+      params.opponentElo,
+      score,
+      profile.gamesPlayed
+    );
+    eloDelta = eloRes.delta;
+    nextElo = eloRes.newRating;
+  }
+
+  const nextStreak =
+    params.result === 'win'
+      ? (profile.winStreak ?? 0) + 1
+      : params.result === 'draw'
+        ? profile.winStreak ?? 0
+        : 0;
+
+  const coinsEarned =
+    params.result === 'draw' ? 2 : getCoinsForStreak(params.result === 'win' ? nextStreak : 0);
+
+  const record: MatchRecord = {
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    dateIso: new Date().toISOString(),
+    mode: params.mode,
+    opponentName: params.opponentName,
+    opponentElo: params.opponentElo,
+    result: params.result,
+    eloDelta: params.ranked ? eloDelta : undefined,
+    turns: params.turns,
+  };
+
+  const updatedProfile: PlayerProfile = {
+    ...profile,
+    elo: nextElo,
+    coins: profile.coins + coinsEarned,
+    winStreak: nextStreak,
+    gamesPlayed: profile.gamesPlayed + 1,
+    wins: profile.wins + (params.result === 'win' ? 1 : 0),
+    losses: profile.losses + (params.result === 'loss' ? 1 : 0),
+    draws: profile.draws + (params.result === 'draw' ? 1 : 0),
+    history: [record, ...profile.history].slice(0, 30),
+  };
+
+  saveProfile(updatedProfile);
+  return { updatedProfile, eloDelta, coinsEarned, newStreak: nextStreak };
+}
