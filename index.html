@@ -10,9 +10,9 @@
     />
     <meta
       name="keywords"
-      content="TRAMA, juego de tablero abstracto, juego tipo quoridor online, estrategia 1v1, juegos de mesa online gratis, muros y caminos, quoridor español, ranked ELO"
+      content="TRAMA, juego de tablero abstracto, juego tipo quoridor online, estrategia 1v1, juegos de mesa online gratis, muros y caminos, quoridor español, jugar quoridor gratis, tablero 9x9 online, ranked hilos"
     />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="author" content="TRAMA" />
     <meta name="theme-color" content="#051610" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -36,13 +36,13 @@
       content="Juego de tablero 9x9 de caminos y muros en tiempo real. Ranked por Hilos, salas públicas y privadas, tienda de cosméticos y 2v2."
     />
 
-    <!-- Datos estructurados Schema.org para Google -->
+    <!-- Schema.org VideoGame -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "VideoGame",
         "name": "TRAMA",
-        "description": "Juego web de estrategia abstracta 1v1 y 2v2 de tablero 9x9 con caminos y muros, partidas rankeadas ELO, salas públicas en tiempo real e inteligencia artificial.",
+        "description": "Juego web de estrategia abstracta 1v1 y 2v2 de tablero 9x9 con caminos y muros, partidas rankeadas por Hilos, salas públicas en tiempo real e inteligencia artificial.",
         "genre": ["Strategy", "Board Game", "Abstract Strategy"],
         "gamePlatform": "Web Browser",
         "applicationCategory": "Game",
@@ -60,8 +60,48 @@
         }
       }
     </script>
+
+    <!-- Schema.org FAQPage para resultados enriquecidos en Google -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "¿Cómo se juega TRAMA online?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "TRAMA se juega en un tablero de 9x9 donde cada jugador inicia en lados opuestos con 10 muros. En cada turno mueves tu peón una casilla ortogonal o colocas un muro de 2 celdas para alargar el camino del rival sin encerrarlo. Gana quien llega primero a la fila opuesta."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿TRAMA es gratis y funciona en celular?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sí, TRAMA es completamente gratis desde el navegador y está adaptado para pantalla completa en móvil y escritorio."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Qué son los Hilos y las Temporadas?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Los Hilos miden tu nivel competitivo en partidas Ranked 1v1. Cada 2 meses se reinicia la temporada y recibes una insignia con tu liga alcanzada y monedas de premio."
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
+    <noscript>
+      <main style="padding:24px;font-family:sans-serif;background:#051610;color:#ecfdf5">
+        <h1>TRAMA — Juego de Estrategia Abstracta 1v1 Online Gratis</h1>
+        <p>Juega duelos tácticos de 9x9 con caminos y muros tipo Quoridor. Incluye partidas rankeadas por Hilos, salas públicas y privadas en tiempo real, 2 vs 2, Caza de Corona, Rey de la Colina e inteligencia artificial.</p>
+      </main>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

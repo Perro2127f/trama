@@ -7,9 +7,11 @@ import {
   Auth,
   GoogleAuthProvider,
   User,
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  setPersistence,
   signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -54,6 +56,8 @@ export function getFirebaseAuth(): Auth | null {
   if (!app) return null;
   if (!cachedAuth) {
     cachedAuth = getAuth(app);
+    // Mantener la sesión iniciada de forma persistente aunque se recargue o cierre el navegador
+    void setPersistence(cachedAuth, browserLocalPersistence).catch(() => {});
   }
   return cachedAuth;
 }

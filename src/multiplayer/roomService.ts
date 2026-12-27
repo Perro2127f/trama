@@ -152,6 +152,17 @@ function normalizeRoomFromFirebase(val: OnlineRoom): OnlineRoom {
   };
 }
 
+/** Crea un estado inicial con primer turno aleatorio (50/50) para partidas online justas. */
+function createRandomStartState(config: Partial<GameConfig>): GameState {
+  const initial = createInitialState(config);
+  const starter: PlayerId = Math.random() < 0.5 ? 1 : 2;
+  return {
+    ...initial,
+    currentTurn: starter,
+    activeSeat: starter,
+  };
+}
+
 /** Crea una sala (pública o privada) con código de 5 caracteres y devuelve la sala y el rol local (1). */
 export async function createPrivateRoom(
   profile: PlayerProfile,
@@ -163,7 +174,7 @@ export async function createPrivateRoom(
   if (!uid) throw new Error('No se pudo autenticar de forma anónima en Firebase.');
 
   const code = generateRoomCode();
-  const initialState = createInitialState(config);
+  const initialState = createRandomStartState(config);
   const room: OnlineRoom = {
     code,
     ranked: false,
@@ -259,48 +270,54 @@ export async function findOrCreateRankedMatch(
       { code: string; elo: number; uid: string; createdAt: number }
     >;
 
-    // Buscar rival cercano en ELO que no sea el mismo usuario y no esté expirado (> 5 min)
+    // Buscar el primer rival real disponible (no expirado < 2 min) cercano en Hilos
     const now = Date.now();
     const candidates = Object.entries(entries)
-      .filter(([, item]) => item.uid !== uid && now - item.createdAt < 5 * 60 * 1000)
+      .filter(([, item]) => item.uid !== uid && now - item.createdAt < 2 * 60 * 1000)
       .sort((a, b) => Math.abs(a[1].elo - profile.elo) - Math.abs(b[1].elo - profile.elo));
 
-    if (candidates.length > 0) {
-      const [queueKey, match] = candidates[0];
-      await remove(ref(db, `rankedQueue/${queueKey}`));
+    for (const [queueKey, match] of candidates) {
       const roomRef = ref(db, `rooms/${match.code}`);
       const roomSnap = await get(roomRef);
 
-      if (roomSnap.exists()) {
-        const room = normalizeRoomFromFirebase(roomSnap.val() as OnlineRoom);
-        if (room.status === 'waiting' && !room.guest) {
-          const guest: OnlinePlayerInfo = {
-            uid,
-            name: profile.name,
-            avatar: profile.avatar,
-            elo: profile.elo,
-            countryCode: profile.countryCode ?? 'PE',
-            equippedEffect: profile.equippedEffect,
-            equippedTitle: profile.equippedTitle,
-          };
-          const updated: OnlineRoom = {
-            ...room,
-            guest,
-            status: 'playing',
-            updatedAt: Date.now(),
-          };
-          await update(roomRef, {
-            guest,
-            status: 'playing',
-            updatedAt: updated.updatedAt,
-          });
-          return { room: updated, myRole: 2, uid };
-        }
+      if (!roomSnap.exists()) {
+        await remove(ref(db, `rankedQueue/${queueKey}`)).catch(() => {});
+        continue;
       }
+
+      const room = normalizeRoomFromFirebase(roomSnap.val() as OnlineRoom);
+      if (room.status !== 'waiting' || room.guest) {
+        await remove(ref(db, `rankedQueue/${queueKey}`)).catch(() => {});
+        continue;
+      }
+
+      // Reservar sala y quitar de la cola
+      await remove(ref(db, `rankedQueue/${queueKey}`)).catch(() => {});
+      const guest: OnlinePlayerInfo = {
+        uid,
+        name: profile.name,
+        avatar: profile.avatar,
+        elo: profile.elo,
+        countryCode: profile.countryCode ?? 'PE',
+        equippedEffect: profile.equippedEffect,
+        equippedTitle: profile.equippedTitle,
+      };
+      const updated: OnlineRoom = {
+        ...room,
+        guest,
+        status: 'playing',
+        updatedAt: Date.now(),
+      };
+      await update(roomRef, sanitizeForFirebase({
+        guest,
+        status: 'playing',
+        updatedAt: updated.updatedAt,
+      }));
+      return { room: updated, myRole: 2, uid };
     }
   }
 
-  // No había rival disponible: crear sala rankeada y registrarla en cola
+  // No había rival disponible: crear sala rankeada con primer turno aleatorio y registrarla en cola
   const code = generateRoomCode();
   const room: OnlineRoom = {
     code,
@@ -316,7 +333,7 @@ export async function findOrCreateRankedMatch(
       equippedTitle: profile.equippedTitle,
     },
     guest: null,
-    state: createInitialState(config),
+    state: createRandomStartState(config),
     updatedAt: Date.now(),
   };
 
@@ -468,5 +485,42 @@ export function subscribeOnlineCount(onCount: (count: number) => void): () => vo
     disposed = true;
     unsub();
     void remove(myPresenceRef).catch(() => {});
+  };
+}
+
+/**
+ * Registra la conexión del jugador actual dentro de la sala (`rooms/{code}/connected/{role}`)
+ * con `onDisconnect().set(false)` y escucha en tiempo real si el rival está conectado.
+ */
+export function subscribeRoomPresence(
+  code: string,
+  myRole: PlayerId,
+  onEnemyConnected: (connected: boolean) => void
+): () => void {
+  const db = getRealtimeDb();
+  if (!db) {
+    onEnemyConnected(true);
+    return () => {};
+  }
+
+  const enemyRole: PlayerId = myRole === 1 ? 2 : 1;
+  const myConnRef = ref(db, `rooms/${code}/connected/${myRole}`);
+  const enemyConnRef = ref(db, `rooms/${code}/connected/${enemyRole}`);
+
+  void onDisconnect(myConnRef).set(false);
+  void set(myConnRef, true);
+
+  const unsub = onValue(enemyConnRef, (snap) => {
+    // Si el nodo aún no se creó (primer instante al entrar), asumimos conectado hasta recibir false
+    if (!snap.exists()) {
+      onEnemyConnected(true);
+      return;
+    }
+    onEnemyConnected(snap.val() !== false);
+  });
+
+  return () => {
+    unsub();
+    void set(myConnRef, false).catch(() => {});
   };
 }

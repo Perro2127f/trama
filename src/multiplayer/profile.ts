@@ -89,6 +89,8 @@ export function loadProfile(): PlayerProfile {
         return {
           id: parsed.id ?? generateLocalId(),
           name: parsed.name,
+          email: parsed.email,
+          isRegistered: Boolean(parsed.isRegistered),
           countryCode: parsed.countryCode,
           seasonId: parsed.seasonId ?? getCurrentSeason().id,
           seasonBadges: Array.isArray(parsed.seasonBadges) ? parsed.seasonBadges : [],

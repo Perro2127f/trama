@@ -42,6 +42,7 @@ import {
   applyMove,
   createInitialState,
   resignGame,
+  resolveTimeout,
 } from '../engine';
 import {
   COMMON_COUNTRIES,
@@ -99,6 +100,7 @@ import {
   pushRoomState,
   sendRoomEmote,
   subscribeOnlineCount,
+  subscribeRoomPresence,
   subscribeToPublicRooms,
   subscribeToRoom,
 } from '../multiplayer/roomService';
@@ -218,6 +220,9 @@ export const App: React.FC = () => {
   const [joinCode, setJoinCode] = useState('');
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [lobbyBusy, setLobbyBusy] = useState(false);
+  const [enemyConnected, setEnemyConnected] = useState(true);
+  const [disconnectSecondsLeft, setDisconnectSecondsLeft] = useState<number | null>(null);
+  const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(30);
 
   const resultRecordedRef = useRef(false);
   const gameStateRef = useRef(gameState);
@@ -329,13 +334,87 @@ export const App: React.FC = () => {
           setActiveEmote((cur) => (cur?.timestamp === updated.emote?.timestamp ? null : cur));
         }, 2200);
       }
-      if (updated.status === 'playing' && screen !== 'game' && screen !== 'result') {
+      if (updated.status === 'playing' && updated.guest && screen !== 'game' && screen !== 'result') {
+        setEnemyConnected(true);
+        setDisconnectSecondsLeft(null);
         setVersusCountdown(3);
         setScreen('game');
       }
     });
     return () => unsub();
   }, [onlineRoom?.code, screen]);
+
+  // Presencia en tiempo real dentro de la sala (rival conectado / desconectado)
+  useEffect(() => {
+    const isOnlineMatch = matchMode === 'online-private' || matchMode === 'online-ranked';
+    if (!onlineRoom || !isOnlineMatch || onlineRoom.status !== 'playing') {
+      setEnemyConnected(true);
+      setDisconnectSecondsLeft(null);
+      return;
+    }
+
+    const unsub = subscribeRoomPresence(onlineRoom.code, myOnlineRole, (connected) => {
+      setEnemyConnected(connected);
+      if (connected) {
+        setDisconnectSecondsLeft(null);
+      } else {
+        setDisconnectSecondsLeft((cur) => (cur === null ? 30 : cur));
+      }
+    });
+    return () => unsub();
+  }, [onlineRoom?.code, onlineRoom?.status, matchMode, myOnlineRole]);
+
+  // Cuenta regresiva de 30s si el rival se desconecta -> victoria automática
+  useEffect(() => {
+    if (screen !== 'game' || gameState.winner !== null) return;
+    if (disconnectSecondsLeft === null) return;
+    const isOnlineMatch = matchMode === 'online-private' || matchMode === 'online-ranked';
+    if (!isOnlineMatch || !onlineRoom) return;
+
+    if (disconnectSecondsLeft <= 0) {
+      const timedOutEnemy: PlayerId = myOnlineRole === 1 ? 2 : 1;
+      const next = resolveTimeout(gameStateRef.current, timedOutEnemy);
+      setGameState(next);
+      void pushRoomState(onlineRoom.code, next);
+      setDisconnectSecondsLeft(null);
+      return;
+    }
+
+    const t = window.setTimeout(() => {
+      setDisconnectSecondsLeft((prev) => (prev === null ? null : Math.max(0, prev - 1)));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [disconnectSecondsLeft, screen, gameState.winner, matchMode, onlineRoom, myOnlineRole]);
+
+  // Reiniciar contador de 30 segundos en cada turno
+  useEffect(() => {
+    if (screen === 'game' && gameState.winner === null) {
+      setTurnSecondsLeft(30);
+    }
+  }, [screen, gameState.turnNumber, gameState.winner]);
+
+  // Descontar límite de 30 segundos por turno
+  useEffect(() => {
+    if (screen !== 'game' || versusCountdown > 0 || gameState.winner !== null) return;
+    const isOnlineMatch = matchMode === 'online-private' || matchMode === 'online-ranked';
+    if (isOnlineMatch && onlineRoom?.status !== 'playing') return;
+
+    if (turnSecondsLeft <= 0) {
+      const latest = gameStateRef.current;
+      if (latest.winner !== null) return;
+      const next = resolveTimeout(latest, latest.currentTurn);
+      setGameState(next);
+      if (isOnlineMatch && onlineRoom) {
+        void pushRoomState(onlineRoom.code, next);
+      }
+      return;
+    }
+
+    const t = window.setTimeout(() => {
+      setTurnSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [turnSecondsLeft, screen, versusCountdown, gameState.winner, matchMode, onlineRoom]);
 
   // Cuenta regresiva del Versus Intro (3 -> 2 -> 1 -> 0)
   useEffect(() => {
@@ -965,14 +1044,29 @@ export const App: React.FC = () => {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn-cta"
-                  disabled={lobbyBusy}
-                  onClick={() => void handleFindRanked()}
-                >
-                  <Play size={16} fill="currentColor" /> {t.findRanked}
-                </button>
+                {onlineRoom && onlineRoom.ranked && onlineRoom.status === 'waiting' ? (
+                  <button
+                    type="button"
+                    className="btn-dark"
+                    style={{ width: '100%', padding: '13px 18px', borderColor: 'rgba(251, 191, 36, 0.55)', color: '#fde68a', fontWeight: 700 }}
+                    onClick={() => {
+                      void cancelRankedSearch(onlineRoom.code);
+                      setOnlineRoom(null);
+                    }}
+                  >
+                    <span className="online-dot" style={{ background: '#fbbf24', boxShadow: '0 0 8px #fbbf24' }} />
+                    {lang === 'en' ? 'Searching opponent... (Cancel)' : 'Buscando rival... (Cancelar)'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-cta"
+                    disabled={lobbyBusy}
+                    onClick={() => void handleFindRanked()}
+                  >
+                    <Play size={16} fill="currentColor" /> {t.findRanked}
+                  </button>
+                )}
 
                 <div className="quick-actions-row">
                   <button type="button" className="quick-card-btn" onClick={() => startLocalOrAI('ai', 'classic')}>
@@ -1578,14 +1672,48 @@ export const App: React.FC = () => {
       {screen === 'game' && (
         <main className="game-view">
           <div className="board-column">
+            {/* Aviso de desconexión del rival (30s -> victoria automática) */}
+            {disconnectSecondsLeft !== null && isOnline && (
+              <div
+                style={{
+                  width: '100%',
+                  padding: '6px 10px',
+                  borderRadius: 9,
+                  background: 'rgba(239, 68, 68, 0.2)',
+                  border: '1px solid rgba(239, 68, 68, 0.5)',
+                  color: '#fecaca',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  textAlign: 'center',
+                }}
+              >
+                Rival desconectado · Victoria automática en {disconnectSecondsLeft}s
+              </div>
+            )}
+
             {/* HUD ENEMIGO (SIEMPRE ARRIBA) */}
             <div className={`player-bar enemy ${enemyEquippedEffect} ${gameState.currentTurn === enemyRole ? 'active-turn' : ''}`} style={{ position: 'relative' }}>
               {activeEmote && activeEmote.sender === enemyRole && (
                 <div className="emote-bubble">{activeEmote.text}</div>
               )}
               <div className="player-bar-left">
-                <span className="avatar-circle enemy">
+                <span className="avatar-circle enemy" style={{ position: 'relative' }}>
                   {matchMode === 'ai' ? <Cpu size={14} /> : enemyDisplayName.slice(0, 1).toUpperCase()}
+                  {isOnline && (
+                    <span
+                      title={enemyConnected ? 'Conectado' : 'Desconectado'}
+                      style={{
+                        position: 'absolute',
+                        right: -2,
+                        bottom: -2,
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        border: '1.5px solid var(--surface)',
+                        background: enemyConnected ? '#22c55e' : '#ef4444',
+                      }}
+                    />
+                  )}
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="player-bar-name">
@@ -1609,8 +1737,19 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <div className={`clock-box ${gameState.clocksMs[enemyRole] < 30000 ? 'low' : ''}`}>
-                {formatClock(gameState.clocksMs[enemyRole])}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                {gameState.currentTurn === enemyRole && (
+                  <span
+                    className={`clock-box ${turnSecondsLeft <= 8 ? 'low' : ''}`}
+                    style={{ fontSize: '0.78rem', padding: '4px 7px' }}
+                    title="Límite de 30s por turno"
+                  >
+                    {turnSecondsLeft}s
+                  </span>
+                )}
+                <div className={`clock-box ${gameState.clocksMs[enemyRole] < 30000 ? 'low' : ''}`}>
+                  {formatClock(gameState.clocksMs[enemyRole])}
+                </div>
               </div>
             </div>
 
@@ -1656,8 +1795,19 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <div className={`clock-box ${gameState.clocksMs[myRole] < 30000 ? 'low' : ''}`}>
-                {formatClock(gameState.clocksMs[myRole])}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                {gameState.currentTurn === myRole && (
+                  <span
+                    className={`clock-box ${turnSecondsLeft <= 8 ? 'low' : ''}`}
+                    style={{ fontSize: '0.78rem', padding: '4px 7px' }}
+                    title="Límite de 30s por turno"
+                  >
+                    {turnSecondsLeft}s
+                  </span>
+                )}
+                <div className={`clock-box ${gameState.clocksMs[myRole] < 30000 ? 'low' : ''}`}>
+                  {formatClock(gameState.clocksMs[myRole])}
+                </div>
               </div>
             </div>
           </div>
