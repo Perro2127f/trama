@@ -142,22 +142,22 @@ function getCandidateWalls(state: GameState, playerTeam: PlayerId, limit: number
   return candidates.slice(0, limit).map((c) => c.wall);
 }
 
-function getPreviousPawnPosition(state: GameState, seat: SeatId): Position | null {
-  for (let i = state.moveHistory.length - 1; i >= 0; i--) {
+/** Devuelve las últimas posiciones recientes de un asiento para evitar que avance y retroceda en bucle. */
+function getRecentPawnPositions(state: GameState, seat: SeatId, limit = 6): Position[] {
+  const positions: Position[] = [];
+  for (let i = state.moveHistory.length - 1; i >= 0 && positions.length < limit; i--) {
     const entry = state.moveHistory[i];
     const entrySeat = entry.seat ?? entry.player;
     if (entrySeat === seat && entry.move.type === 'pawn') {
-      for (let j = i - 1; j >= 0; j--) {
-        const prevEntry = state.moveHistory[j];
-        const prevSeat = prevEntry.seat ?? prevEntry.player;
-        if (prevSeat === seat && prevEntry.move.type === 'pawn') {
-          return prevEntry.move.to;
-        }
-      }
-      return null;
+      positions.push(entry.move.to);
     }
   }
-  return null;
+  return positions;
+}
+
+function getPreviousPawnPosition(state: GameState, seat: SeatId): Position | null {
+  const recent = getRecentPawnPositions(state, seat, 2);
+  return recent.length >= 2 ? recent[1] : null;
 }
 
 function getOrderedCandidateMoves(state: GameState, richHeuristics: boolean): Move[] {
@@ -215,7 +215,8 @@ function evaluateState(state: GameState, maximizingTeam: PlayerId, richHeuristic
   const selfDist = getTeamBestDistance(state, maximizingTeam);
   const oppDist = getTeamBestDistance(state, opp);
 
-  let score = (oppDist - selfDist) * 14 - selfDist * 0.6;
+  // Factor dominante: ventaja de distancia + premio fuerte por acercarse realmente a la meta
+  let score = (oppDist - selfDist) * 16 - selfDist * 2.2;
 
   // Bonificaciones especiales para Caza de la Corona y Rey de la Colina
   if (state.variant === 'crown-hunt') {
@@ -274,11 +275,14 @@ function chooseMinimaxMove(
   let alpha = -Infinity;
   const beta = Infinity;
 
+  const recentPositions = getRecentPawnPositions(state, state.activeSeat, 6);
+  const currentSelfDist = getTeamBestDistance(state, aiTeam);
+
   for (const move of candidates) {
     const nextState = applyMove(state, move);
     const nextIsMax =
       (nextState.variant === 'teams-2v2' ? getTeamForSeat(nextState.activeSeat) : nextState.currentTurn) === aiTeam;
-    const score = minimax(
+    let score = minimax(
       nextState,
       maxDepth - 1,
       alpha,
@@ -288,6 +292,20 @@ function chooseMinimaxMove(
       useAlphaBeta,
       richHeuristics
     );
+
+    // Penalización anti-bucle en el movimiento raíz: evita que la IA avance y regrese
+    if (move.type === 'pawn') {
+      const visitedCount = recentPositions.filter((p) => isSamePos(p, move.to)).length;
+      if (visitedCount > 0) {
+        score -= 18 * visitedCount;
+      }
+      const nextDist = getTeamBestDistance(nextState, aiTeam);
+      if (nextDist < currentSelfDist) {
+        score += 4;
+      } else if (nextDist > currentSelfDist) {
+        score -= 6;
+      }
+    }
 
     if (score > bestScore) {
       bestScore = score;

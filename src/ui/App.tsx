@@ -551,17 +551,19 @@ export const App: React.FC = () => {
     const opponentElo =
       matchMode === 'online-ranked'
         ? localPlayer === 1
-          ? onlineRoom?.guest?.elo
-          : onlineRoom?.host.elo
+          ? onlineRoom?.guest?.elo ?? 1200
+          : onlineRoom?.host.elo ?? 1200
         : undefined;
 
+    const isRankedMatch = matchMode === 'online-ranked' || Boolean(onlineRoom?.ranked);
+
     const { updatedProfile, eloDelta, coinsEarned } = recordMatchResult(profile, {
-      mode: matchMode,
+      mode: isRankedMatch ? 'online-ranked' : matchMode,
       opponentName,
       opponentElo,
       result,
       turns: gameState.moveHistory.length,
-      ranked: matchMode === 'online-ranked',
+      ranked: isRankedMatch,
     });
 
     setProfile(updatedProfile);
@@ -576,7 +578,7 @@ export const App: React.FC = () => {
         gameState.wallsRemaining[localPlayer]
       )
     );
-    setLastEloDelta(matchMode === 'online-ranked' ? eloDelta : null);
+    setLastEloDelta(isRankedMatch ? eloDelta : null);
     setLastCoinsEarned(coinsEarned);
 
     const navTimer = window.setTimeout(() => setScreen('result'), 900);

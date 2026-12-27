@@ -465,15 +465,17 @@ export function recordMatchResult(
     turns: params.turns,
   };
 
+  const isRanked = Boolean(params.ranked);
   const updatedProfile: PlayerProfile = {
     ...profile,
     elo: nextElo,
     coins: profile.coins + coinsEarned,
-    winStreak: nextStreak,
-    gamesPlayed: profile.gamesPlayed + 1,
-    wins: profile.wins + (params.result === 'win' ? 1 : 0),
-    losses: profile.losses + (params.result === 'loss' ? 1 : 0),
-    draws: profile.draws + (params.result === 'draw' ? 1 : 0),
+    winStreak: isRanked ? nextStreak : profile.winStreak ?? 0,
+    // Solo las partidas Rankeadas cuentan para el Ranking competitivo (V / D / J / Hilos)
+    gamesPlayed: isRanked ? profile.gamesPlayed + 1 : profile.gamesPlayed,
+    wins: isRanked ? profile.wins + (params.result === 'win' ? 1 : 0) : profile.wins,
+    losses: isRanked ? profile.losses + (params.result === 'loss' ? 1 : 0) : profile.losses,
+    draws: isRanked ? profile.draws + (params.result === 'draw' ? 1 : 0) : profile.draws,
     history: [record, ...profile.history].slice(0, 30),
   };
 
