@@ -32,7 +32,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { AIDifficulty, chooseAIMove } from '../ai/ai';
+import { chooseAIMove } from '../ai/ai';
 import {
   GameConfig,
   GameState,
@@ -108,6 +108,7 @@ import {
 import { RARITY_META, SHOP_CATALOG, ShopCategory, getShopItem } from '../multiplayer/shop';
 import { AvatarIcon } from './AvatarIcon';
 import { Board, InteractionMode } from './Board';
+import { CountryFlag } from './CountryFlag';
 import { launchConfetti, launchLossRain } from './confetti';
 import { Lang, TEXTS, loadLang, saveLang } from './i18n';
 import {
@@ -204,7 +205,6 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   const [matchMode, setMatchMode] = useState<MatchMode>('local');
-  const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>('medium');
   const [gameState, setGameState] = useState<GameState>(() => createInitialState());
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('auto');
   const [versusCountdown, setVersusCountdown] = useState<number>(0);
@@ -479,12 +479,12 @@ export const App: React.FC = () => {
         latest.variant === 'teams-2v2' ? latest.activeSeat !== 1 : latest.currentTurn === 2;
       if (!stillAITurn) return;
 
-      const aiMove = chooseAIMove(latest, aiDifficulty);
+      const aiMove = chooseAIMove(latest, 'hard');
       const next = applyMove(latest, aiMove);
       if (aiMove.type === 'pawn') playMoveSound();
       else playWallSound();
       setGameState(next);
-    }, 260);
+    }, 240);
 
     return () => window.clearTimeout(timeout);
   }, [
@@ -495,7 +495,6 @@ export const App: React.FC = () => {
     gameState.activeSeat,
     gameState.turnNumber,
     gameState.winner,
-    aiDifficulty,
   ]);
 
   // Fin de partida
@@ -542,8 +541,8 @@ export const App: React.FC = () => {
           : 'Jugador 2'
         : matchMode === 'ai'
           ? gameState.variant === 'teams-2v2'
-            ? `2v2 IA (${aiDifficulty})`
-            : `IA (${aiDifficulty})`
+            ? '2v2 IA'
+            : 'IA TRAMA'
           : localPlayer === 1
             ? onlineRoom?.guest?.name ?? 'Rival'
             : onlineRoom?.host.name ?? 'Rival';
@@ -859,7 +858,7 @@ export const App: React.FC = () => {
           ? onlineRoom?.host.name ?? 'Rival'
           : onlineRoom?.guest?.name ?? 'Esperando rival...'
         : matchMode === 'ai'
-          ? `IA · ${aiDifficulty === 'easy' ? 'Fácil' : aiDifficulty === 'medium' ? 'Medio' : 'Difícil'}`
+          ? 'IA TRAMA'
           : 'Jugador 2';
 
   const enemyEquippedEffect = isOnline
@@ -880,8 +879,6 @@ export const App: React.FC = () => {
       : onlineRoom?.guest?.countryCode
     : undefined;
 
-  const myFlag = countryCodeToFlag(profile.countryCode);
-  const enemyFlag = enemyCountryCode ? countryCodeToFlag(enemyCountryCode) : '';
   const currentSeason = getCurrentSeason();
 
   const enemyTitleItem = getShopItem(enemyEquippedTitle);
@@ -1015,8 +1012,8 @@ export const App: React.FC = () => {
             <span className="avatar-circle">
               <AvatarIcon id={profile.avatar} size={14} />
             </span>
-            <span className={profile.equippedTitle}>
-              {myFlag} {profile.name}
+            <span className={profile.equippedTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <CountryFlag code={profile.countryCode} size={15} /> {profile.name}
             </span>
           </button>
         </div>
@@ -1098,7 +1095,7 @@ export const App: React.FC = () => {
                   <button type="button" className="quick-card-btn" onClick={() => startLocalOrAI('ai', 'classic')}>
                     <Cpu size={20} color="#34d399" />
                     <div>
-                      <strong>{t.vsAI} ({aiDifficulty === 'easy' ? t.easy : aiDifficulty === 'medium' ? t.medium : t.hard})</strong>
+                      <strong>{t.vsAI}</strong>
                       <small>{t.aiPractice}</small>
                     </div>
                   </button>
@@ -1109,24 +1106,6 @@ export const App: React.FC = () => {
                       <small>{t.local2P}</small>
                     </div>
                   </button>
-                </div>
-
-                {/* Selector compacto de dificultad IA */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginRight: 4 }}>
-                    {t.aiLevel}
-                  </span>
-                  {(['easy', 'medium', 'hard'] as AIDifficulty[]).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      className={`mode-chip ${aiDifficulty === lvl ? 'active' : ''}`}
-                      style={{ padding: '3px 9px', fontSize: '0.72rem' }}
-                      onClick={() => setAiDifficulty(lvl)}
-                    >
-                      {lvl === 'easy' ? t.easy : lvl === 'medium' ? t.medium : t.hard}
-                    </button>
-                  ))}
                 </div>
               </section>
 
@@ -1249,8 +1228,8 @@ export const App: React.FC = () => {
                               <AvatarIcon id={r.host.avatar} size={14} />
                             </span>
                             <div style={{ minWidth: 0 }}>
-                              <div className={r.host.equippedTitle ?? ''} style={{ fontWeight: 700, fontSize: '0.86rem' }}>
-                                {countryCodeToFlag(r.host.countryCode)} {r.host.name}
+                              <div className={r.host.equippedTitle ?? ''} style={{ fontWeight: 700, fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <CountryFlag code={r.host.countryCode} size={15} /> {r.host.name}
                               </div>
                               <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                                 {modeLabel} · {r.host.elo} Hilos · #{r.code}
@@ -1438,11 +1417,12 @@ export const App: React.FC = () => {
                           background: entry.isCurrentUser ? 'rgba(16, 185, 129, 0.16)' : 'var(--surface-2)',
                         }}
                       >
-                        <span>
-                          <strong style={{ color: i === 0 ? '#fbbf24' : 'var(--text-muted)', marginRight: 8 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <strong style={{ color: i === 0 ? '#fbbf24' : 'var(--text-muted)', marginRight: 4 }}>
                             #{i + 1}
                           </strong>
-                          {entry.name}
+                          <CountryFlag code={entry.countryCode} size={15} />
+                          <span>{entry.name}</span>
                         </span>
                         <strong>{entry.elo}</strong>
                       </div>
@@ -1637,8 +1617,9 @@ export const App: React.FC = () => {
                           <AvatarIcon id={entry.avatar} size={14} />
                         </span>
                         <div>
-                          <div className={entry.isCurrentUser ? profile.equippedTitle : entry.equippedTitle ?? ''} style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                            {countryCodeToFlag(entry.countryCode)} {entry.name} {entry.isCurrentUser ? '(Tú)' : ''}
+                          <div className={entry.isCurrentUser ? profile.equippedTitle : entry.equippedTitle ?? ''} style={{ fontWeight: 700, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <CountryFlag code={entry.countryCode} size={16} />
+                            <span>{entry.name} {entry.isCurrentUser ? '(Tú)' : ''}</span>
                           </div>
                           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                             {league.name} · {entry.wins}V / {entry.gamesPlayed}J
@@ -1744,8 +1725,9 @@ export const App: React.FC = () => {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="player-bar-name">
                     <span className="role-chip enemy">Enemigo</span>
+                    {enemyCountryCode && <CountryFlag code={enemyCountryCode} size={15} />}
                     <span className={enemyEquippedTitle}>
-                      {enemyFlag ? `${enemyFlag} ` : ''}{enemyDisplayName}
+                      {enemyDisplayName}
                     </span>
                     {enemyTitleItem?.tag && (
                       <span className="tag-pill" style={{ background: enemyTitleItem.previewColor ?? '#6366f1' }}>
@@ -1802,8 +1784,9 @@ export const App: React.FC = () => {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="player-bar-name">
                     <span className="role-chip you">Tú</span>
+                    <CountryFlag code={profile.countryCode} size={15} />
                     <span className={profile.equippedTitle}>
-                      {myFlag} {myDisplayName}
+                      {myDisplayName}
                     </span>
                     {equippedTitleItem?.tag && (
                       <span className="tag-pill" style={{ background: equippedTitleItem.previewColor ?? '#6366f1' }}>
@@ -1957,8 +1940,8 @@ export const App: React.FC = () => {
               <div className="versus-avatar-lg">
                 <AvatarIcon id={profile.avatar} size={28} />
               </div>
-              <div className={profile.equippedTitle} style={{ fontSize: '1.2rem', fontWeight: 800 }}>
-                {myFlag} {myDisplayName}
+              <div className={profile.equippedTitle} style={{ fontSize: '1.2rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
+                <CountryFlag code={profile.countryCode} size={20} /> {myDisplayName}
               </div>
               {equippedTitleItem?.tag && (
                 <span className="tag-pill" style={{ background: equippedTitleItem.previewColor ?? '#10b981' }}>
@@ -1976,8 +1959,8 @@ export const App: React.FC = () => {
               <div className="versus-avatar-lg enemy">
                 {matchMode === 'ai' ? <Cpu size={28} /> : enemyDisplayName.slice(0, 1).toUpperCase()}
               </div>
-              <div className={enemyEquippedTitle} style={{ fontSize: '1.2rem', fontWeight: 800 }}>
-                {enemyFlag ? `${enemyFlag} ` : ''}{enemyDisplayName}
+              <div className={enemyEquippedTitle} style={{ fontSize: '1.2rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
+                {enemyCountryCode && <CountryFlag code={enemyCountryCode} size={20} />} {enemyDisplayName}
               </div>
               {enemyTitleItem?.tag && (
                 <span className="tag-pill" style={{ background: enemyTitleItem.previewColor ?? '#6366f1' }}>
@@ -2131,21 +2114,24 @@ export const App: React.FC = () => {
 
             <div>
               <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>País (bandera visible al rival)</label>
-              <select
-                className="input-field"
-                value={profile.countryCode ?? 'PE'}
-                onChange={(e) => {
-                  const updated = { ...profile, countryCode: e.target.value };
-                  setProfile(updated);
-                  saveProfile(updated);
-                }}
-              >
-                {COMMON_COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {countryCodeToFlag(c.code)} {c.name}
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <CountryFlag code={profile.countryCode ?? 'PE'} size={24} />
+                <select
+                  className="input-field"
+                  value={profile.countryCode ?? 'PE'}
+                  onChange={(e) => {
+                    const updated = { ...profile, countryCode: e.target.value };
+                    setProfile(updated);
+                    saveProfile(updated);
+                  }}
+                >
+                  {COMMON_COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {countryCodeToFlag(c.code)} {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {profile.seasonBadges && profile.seasonBadges.length > 0 && (

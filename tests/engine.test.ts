@@ -202,12 +202,21 @@ describe('Motor puro TRAMA', () => {
     expect(veteranWin.newRating).toBe(1216);
   });
 
-  it('la IA devuelve jugadas legales en los 3 niveles de dificultad', () => {
+  it('la IA devuelve jugadas legales en análisis profundo y detecta victoria inmediata', () => {
     const state = createInitialState();
-    for (const diff of ['easy', 'medium', 'hard'] as const) {
-      const move = chooseAIMove(state, diff);
-      expect(isLegalMove(state, move)).toBe(true);
-    }
+    const move = chooseAIMove(state);
+    expect(isLegalMove(state, move)).toBe(true);
+
+    const almostWin: GameState = {
+      ...createInitialState(),
+      currentTurn: 2,
+      pawns: {
+        1: { row: 4, col: 4 },
+        2: { row: 1, col: 4 },
+      },
+    };
+    const winningMove = chooseAIMove(almostWin);
+    expect(winningMove).toEqual({ type: 'pawn', to: { row: 0, col: 4 } });
   });
 
   it('soporta Caza de la Corona: tomar E5 y regresar a la base para ganar', () => {
