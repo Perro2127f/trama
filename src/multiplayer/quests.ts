@@ -2,9 +2,81 @@
  * Misiones diarias, calendario de 30 días, logros permanentes y reporte de bugs.
  */
 
-import { push, ref } from 'firebase/database';
-import { ensureAnonymousAuth, getRealtimeDb } from './firebase';
+import { onValue, push, ref, set } from 'firebase/database';
+import { ensureAnonymousAuth, getFirebaseAuth, getRealtimeDb } from './firebase';
 import { PlayerProfile } from './profile';
+
+function syncProgressNode(node: 'quests' | 'dailyLogin' | 'achievements', value: unknown): void {
+  try {
+    const db = getRealtimeDb();
+    const user = getFirebaseAuth()?.currentUser;
+    if (!db || !user || user.isAnonymous) return;
+    const sanitized = JSON.parse(JSON.stringify(value));
+    void set(ref(db, `players/${user.uid}/progress/${node}`), sanitized).catch(() => {});
+  } catch {
+    // Sincronización silenciosa
+  }
+}
+
+/**
+ * Escucha en tiempo real las misiones diarias, el calendario de 30 días y los logros
+ * guardados en Firebase para la cuenta autenticada.
+ */
+export function subscribeToCloudProgress(
+  uid: string,
+  callbacks: {
+    onQuests: (quests: DailyQuest[]) => void;
+    onDailyLogin: (state: DailyLoginState) => void;
+    onAchievements: (list: Achievement[]) => void;
+  }
+): () => void {
+  const db = getRealtimeDb();
+  if (!db) return () => {};
+
+  const progressRef = ref(db, `players/${uid}/progress`);
+  return onValue(progressRef, (snap) => {
+    if (!snap.exists()) {
+      // Primera vez en la nube: subir el progreso local actual
+      syncProgressNode('quests', { date: todayStamp(), quests: loadDailyQuests() });
+      syncProgressNode('dailyLogin', loadDailyLoginState());
+      syncProgressNode('achievements', loadAchievements());
+      return;
+    }
+
+    const data = snap.val() as {
+      quests?: StoredQuests;
+      dailyLogin?: DailyLoginState;
+      achievements?: Achievement[];
+    };
+
+    if (data.quests && data.quests.date === todayStamp() && Array.isArray(data.quests.quests)) {
+      try {
+        localStorage.setItem(QUESTS_KEY, JSON.stringify(data.quests));
+      } catch {
+        // Ignorar
+      }
+      callbacks.onQuests(data.quests.quests);
+    }
+
+    if (data.dailyLogin && typeof data.dailyLogin.claimedDays === 'number') {
+      try {
+        localStorage.setItem(LOGIN_30_KEY, JSON.stringify(data.dailyLogin));
+      } catch {
+        // Ignorar
+      }
+      callbacks.onDailyLogin(data.dailyLogin);
+    }
+
+    if (Array.isArray(data.achievements) && data.achievements.length > 0) {
+      try {
+        localStorage.setItem(ACHIEVEMENTS_KEY, JSON.stringify(data.achievements));
+      } catch {
+        // Ignorar
+      }
+      callbacks.onAchievements(data.achievements);
+    }
+  });
+}
 
 export interface DailyQuest {
   id: string;
@@ -108,12 +180,13 @@ export function loadDailyQuests(): DailyQuest[] {
 }
 
 export function saveDailyQuests(quests: DailyQuest[]): void {
+  const payload: StoredQuests = { date: todayStamp(), quests };
   try {
-    const payload: StoredQuests = { date: todayStamp(), quests };
     localStorage.setItem(QUESTS_KEY, JSON.stringify(payload));
   } catch {
     // Ignorar
   }
+  syncProgressNode('quests', payload);
 }
 
 export function advanceQuestsAfterMatch(
@@ -194,6 +267,7 @@ export function claimDailyLoginReward(
   } catch {
     // Ignorar
   }
+  syncProgressNode('dailyLogin', nextState);
   profile.coins += coinsAdded;
   return { state: nextState, coinsAdded, dayClaimed: nextState.claimedDays };
 }
@@ -250,7 +324,7 @@ function defaultAchievements(): Achievement[] {
     {
       id: 'ach_elo_1300',
       title: 'Ascenso a Oro',
-      description: 'Alcanza 1300 puntos ELO.',
+      description: 'Alcanza 1300 Hilos.',
       progress: 0,
       target: 1300,
       rewardCoins: 120,
@@ -280,6 +354,7 @@ export function saveAchievements(list: Achievement[]): void {
   } catch {
     // Ignorar
   }
+  syncProgressNode('achievements', list);
 }
 
 export function evaluateAchievementsAfterMatch(

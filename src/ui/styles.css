@@ -1453,6 +1453,73 @@ button {
   }
 }
 
+.app-shell.in-game {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+@media (max-width: 899px) {
+  .app-shell.in-game .top-nav {
+    padding: 5px 10px;
+  }
+  .app-shell.in-game .nav-tabs {
+    display: none;
+  }
+  .app-shell.in-game .game-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+    gap: 6px;
+    overflow: hidden;
+  }
+  .app-shell.in-game .board-column {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 460px;
+    justify-content: center;
+    gap: 5px;
+  }
+  .app-shell.in-game .board-frame {
+    width: min(94vw, calc(100dvh - 280px), 440px);
+    padding: 5px 5px 3px;
+  }
+  .app-shell.in-game .player-bar {
+    padding: 6px 10px;
+  }
+  .app-shell.in-game .game-sidebar {
+    width: 100%;
+    max-width: 460px;
+    flex-shrink: 0;
+  }
+  .app-shell.in-game .game-sidebar > .card:first-child {
+    padding: 8px 10px !important;
+    gap: 6px !important;
+  }
+  .app-shell.in-game .wall-toggle-btn {
+    padding: 7px 6px;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .app-shell.in-game .wall-bar-icon-v {
+    height: 14px;
+    width: 4px;
+  }
+  .app-shell.in-game .btn-resign {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+  .app-shell.in-game .match-log-card {
+    display: none;
+  }
+}
+
 @media (max-width: 420px) {
   .loadout-grid {
     gap: 6px;

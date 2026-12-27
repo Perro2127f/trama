@@ -2,7 +2,7 @@
  * Gestión de perfil de jugador (nombre, avatar vectorial, ELO, monedas, tienda e historial).
  */
 
-import { get, ref, set } from 'firebase/database';
+import { get, onValue, ref, update } from 'firebase/database';
 import { DEFAULT_ELO, calculateEloUpdate } from '../engine';
 import { getFirebaseAuth, getRealtimeDb } from './firebase';
 import {
@@ -181,31 +181,84 @@ async function syncProfileToCloud(profile: PlayerProfile): Promise<void> {
     const user = auth?.currentUser;
     if (!db || !user || user.isAnonymous) return;
 
-    await set(ref(db, `players/${user.uid}`), {
-      name: profile.name,
-      email: user.email ?? profile.email ?? '',
-      isRegistered: true,
-      countryCode: profile.countryCode ?? 'PE',
-      seasonId: profile.seasonId ?? getCurrentSeason().id,
-      seasonBadges: profile.seasonBadges ?? [],
-      avatar: profile.avatar,
-      elo: profile.elo,
-      coins: profile.coins,
-      winStreak: profile.winStreak ?? 0,
-      ownedItems: profile.ownedItems,
-      equippedTitle: profile.equippedTitle,
-      equippedTheme: profile.equippedTheme,
-      equippedEffect: profile.equippedEffect,
-      gamesPlayed: profile.gamesPlayed,
-      wins: profile.wins,
-      losses: profile.losses,
-      draws: profile.draws,
-      history: profile.history.slice(0, 20),
-      updatedAt: Date.now(),
-    });
+    const payload = JSON.parse(
+      JSON.stringify({
+        name: profile.name,
+        email: user.email ?? profile.email ?? '',
+        isRegistered: true,
+        countryCode: profile.countryCode ?? 'PE',
+        seasonId: profile.seasonId ?? getCurrentSeason().id,
+        seasonBadges: profile.seasonBadges ?? [],
+        avatar: profile.avatar,
+        elo: profile.elo,
+        coins: profile.coins,
+        winStreak: profile.winStreak ?? 0,
+        ownedItems: profile.ownedItems,
+        equippedTitle: profile.equippedTitle,
+        equippedTheme: profile.equippedTheme,
+        equippedEffect: profile.equippedEffect,
+        gamesPlayed: profile.gamesPlayed,
+        wins: profile.wins,
+        losses: profile.losses,
+        draws: profile.draws,
+        history: profile.history.slice(0, 20),
+        updatedAt: Date.now(),
+      })
+    );
+
+    // Usar update() para no sobrescribir nodos hijos como `progress`
+    await update(ref(db, `players/${user.uid}`), payload);
   } catch {
     // Sincronización silenciosa
   }
+}
+
+/** Se suscribe en tiempo real al perfil guardado en Firebase Realtime Database. */
+export function subscribeToCloudProfile(
+  uid: string,
+  localFallback: PlayerProfile,
+  onProfile: (profile: PlayerProfile) => void
+): () => void {
+  const db = getRealtimeDb();
+  if (!db) return () => {};
+
+  const playerRef = ref(db, `players/${uid}`);
+  return onValue(playerRef, (snap) => {
+    if (!snap.exists()) return;
+    const cloud = snap.val() as Partial<PlayerProfile>;
+    const merged: PlayerProfile = {
+      id: uid,
+      name: cloud.name || localFallback.name,
+      email: cloud.email ?? localFallback.email,
+      isRegistered: true,
+      countryCode: cloud.countryCode ?? localFallback.countryCode,
+      seasonId: cloud.seasonId ?? getCurrentSeason().id,
+      seasonBadges: Array.isArray(cloud.seasonBadges)
+        ? cloud.seasonBadges
+        : localFallback.seasonBadges ?? [],
+      avatar: (cloud.avatar as AvatarId) ?? localFallback.avatar,
+      elo: typeof cloud.elo === 'number' ? cloud.elo : DEFAULT_ELO,
+      coins: typeof cloud.coins === 'number' ? cloud.coins : localFallback.coins,
+      winStreak: typeof cloud.winStreak === 'number' ? cloud.winStreak : localFallback.winStreak ?? 0,
+      ownedItems: Array.isArray(cloud.ownedItems)
+        ? cloud.ownedItems
+        : localFallback.ownedItems,
+      equippedTitle: cloud.equippedTitle ?? localFallback.equippedTitle,
+      equippedTheme: cloud.equippedTheme ?? localFallback.equippedTheme,
+      equippedEffect: cloud.equippedEffect ?? localFallback.equippedEffect,
+      gamesPlayed: cloud.gamesPlayed ?? 0,
+      wins: cloud.wins ?? 0,
+      losses: cloud.losses ?? 0,
+      draws: cloud.draws ?? 0,
+      history: Array.isArray(cloud.history) ? cloud.history : [],
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    } catch {
+      // Ignorar
+    }
+    onProfile(merged);
+  });
 }
 
 /** Carga el progreso guardado en Firebase para una cuenta autenticada (o migra el actual). */

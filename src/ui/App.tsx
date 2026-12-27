@@ -66,6 +66,7 @@ import {
   recordMatchResult,
   resetProfile,
   saveProfile,
+  subscribeToCloudProfile,
   syncOrLoadCloudProfile,
 } from '../multiplayer/profile';
 import { getCurrentSeason } from '../multiplayer/season';
@@ -85,8 +86,9 @@ import {
   loadDailyLoginState,
   loadDailyQuests,
   submitBugReport,
+  subscribeToCloudProgress,
 } from '../multiplayer/quests';
-import { RankingEntry, fetchLeaderboard, getLeagueForElo } from '../multiplayer/ranking';
+import { RankingEntry, getLeagueForElo, subscribeLeaderboard } from '../multiplayer/ranking';
 import {
   OnlineRoom,
   RoomEmote,
@@ -258,23 +260,48 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Sincronización automática de cuenta Firebase (Google o Correo)
+  // Sincronización en tiempo real de cuenta Firebase (perfil, monedas, ELO, misiones, 30d y logros)
   useEffect(() => {
-    const unsub = subscribeAuthState((user) => {
+    let unsubProfile: (() => void) | null = null;
+    let unsubProgress: (() => void) | null = null;
+
+    const unsubAuth = subscribeAuthState((user) => {
+      unsubProfile?.();
+      unsubProgress?.();
+      unsubProfile = null;
+      unsubProgress = null;
+
       if (user && !user.isAnonymous) {
         void syncOrLoadCloudProfile(user.uid, user.displayName, user.email, profile).then(
           (cloudProfile) => {
             setProfile(cloudProfile);
           }
         );
+
+        unsubProfile = subscribeToCloudProfile(user.uid, profile, (liveProfile) => {
+          setProfile(liveProfile);
+        });
+
+        unsubProgress = subscribeToCloudProgress(user.uid, {
+          onQuests: setQuests,
+          onDailyLogin: setDailyLogin,
+          onAchievements: setAchievements,
+        });
       }
     });
-    return () => unsub();
+
+    return () => {
+      unsubAuth();
+      unsubProfile?.();
+      unsubProgress?.();
+    };
   }, []);
 
+  // Ranking Mundial en tiempo real
   useEffect(() => {
-    void fetchLeaderboard(profile).then(setRankingEntries);
-  }, [screen, profile.elo, profile.name]);
+    const unsub = subscribeLeaderboard(profile, setRankingEntries);
+    return () => unsub();
+  }, [profile.id, profile.isRegistered]);
 
   // Lista de salas públicas en tiempo real
   useEffect(() => {
@@ -771,7 +798,7 @@ export const App: React.FC = () => {
   const selectableAvatars: AvatarId[] = [...BASE_AVATARS, ...unlockedShopIcons];
 
   return (
-    <div className={`app-shell ${profile.equippedTheme}`}>
+    <div className={`app-shell ${profile.equippedTheme} ${screen === 'game' ? 'in-game' : ''}`}>
       {/* Barra superior */}
       <header className="top-nav">
         <div className="nav-left">
@@ -934,7 +961,7 @@ export const App: React.FC = () => {
                   </div>
                   <span className="elo-badge">
                     <Trophy size={13} />{' '}
-                    {profile.isRegistered ? `${profile.elo} ELO · Top ${myRank}` : t.guestLabel}
+                    {profile.isRegistered ? `${profile.elo} Hilos · Top ${myRank}` : t.guestLabel}
                   </span>
                 </div>
 
@@ -1106,7 +1133,7 @@ export const App: React.FC = () => {
                                 {countryCodeToFlag(r.host.countryCode)} {r.host.name}
                               </div>
                               <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                                {modeLabel} · {r.host.elo} ELO · #{r.code}
+                                {modeLabel} · {r.host.elo} Hilos · #{r.code}
                               </div>
                             </div>
                           </div>
@@ -1697,7 +1724,7 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            <div className="card" style={{ padding: 14 }}>
+            <div className="card match-log-card" style={{ padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                 <span>Registro</span>
                 <span>Turno #{gameState.turnNumber}</span>
@@ -1841,7 +1868,7 @@ export const App: React.FC = () => {
                   color: lastEloDelta >= 0 ? '#4ade80' : '#f87171',
                 }}
               >
-                Top {myRank} · {lastEloDelta >= 0 ? `+${lastEloDelta}` : lastEloDelta} puntos (ELO:{' '}
+                Top {myRank} · {lastEloDelta >= 0 ? `+${lastEloDelta}` : lastEloDelta} Hilos (Total:{' '}
                 {profile.elo})
               </div>
             )}
@@ -1985,7 +2012,7 @@ export const App: React.FC = () => {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, textAlign: 'center', background: '#071b14', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}>
-              <div><strong style={{ color: '#fbbf24' }}>{profile.elo}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ELO</div></div>
+              <div><strong style={{ color: '#fbbf24' }}>{profile.elo}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Hilos</div></div>
               <div><strong style={{ color: '#4ade80' }}>{profile.wins}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Victorias</div></div>
               <div><strong style={{ color: '#f87171' }}>{profile.losses}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Derrotas</div></div>
               <div><strong style={{ color: '#34d399' }}>{winRate}%</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Win Rate</div></div>
@@ -2028,7 +2055,7 @@ export const App: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Guarda tu progreso, monedas, ELO y cosméticos en la nube. Es obligatorio tener cuenta para buscar partidas online.
+              Guarda tu progreso, monedas, Hilos y cosméticos en la nube. Es obligatorio tener cuenta para buscar partidas online.
             </p>
 
             {authError && (
