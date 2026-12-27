@@ -7,6 +7,7 @@ export interface SeasonInfo {
   label: string;
   daysLeft: number;
   endsAtIso: string;
+  resetDateLabel: string;
 }
 
 export interface SeasonBadge {
@@ -42,12 +43,19 @@ export function getCurrentSeason(now: Date = new Date()): SeasonInfo {
 
   const diffMs = Math.max(0, endDate.getTime() - now.getTime());
   const daysLeft = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+  const resetDateLabel = endDate.toLocaleDateString('es-ES', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 
   return {
     id,
     label,
     daysLeft,
     endsAtIso: endDate.toISOString(),
+    resetDateLabel,
   };
 }
 

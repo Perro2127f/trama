@@ -348,6 +348,93 @@ export async function findOrCreateRankedMatch(
   return { room, myRole: 1, uid };
 }
 
+/**
+ * Intenta emparejar una sala rankeada en espera contra otra sala más antigua en `rankedQueue`.
+ * Evita que dos jugadores que pulsaron "Buscar" al mismo tiempo queden atrapados en salas distintas.
+ */
+export async function tryMergeWaitingRankedRoom(
+  myRoomCode: string,
+  profile: PlayerProfile
+): Promise<{ room: OnlineRoom; myRole: PlayerId } | null> {
+  const db = getRealtimeDb();
+  const uid = await ensureAnonymousAuth();
+  if (!db || !uid) return null;
+
+  const queueSnap = await get(ref(db, 'rankedQueue'));
+  if (!queueSnap.exists()) return null;
+
+  const entries = queueSnap.val() as Record<
+    string,
+    { code: string; elo: number; uid: string; createdAt: number }
+  >;
+
+  const myEntry = entries[myRoomCode];
+  if (!myEntry) return null;
+
+  const now = Date.now();
+  const olderOthers = Object.entries(entries)
+    .filter(
+      ([code, item]) =>
+        code !== myRoomCode &&
+        item &&
+        item.uid !== uid &&
+        now - item.createdAt < 2 * 60 * 1000 &&
+        // Desempate determinístico: solo el que llegó DESPUÉS (o código mayor en empate) cede y se une
+        (item.createdAt < myEntry.createdAt ||
+          (item.createdAt === myEntry.createdAt && code < myRoomCode))
+    )
+    .sort((a, b) => a[1].createdAt - b[1].createdAt);
+
+  for (const [targetKey, target] of olderOthers) {
+    const targetRef = ref(db, `rooms/${target.code}`);
+    const targetSnap = await get(targetRef);
+    if (!targetSnap.exists()) {
+      await remove(ref(db, `rankedQueue/${targetKey}`)).catch(() => {});
+      continue;
+    }
+    const targetRoom = normalizeRoomFromFirebase(targetSnap.val() as OnlineRoom);
+    if (targetRoom.status !== 'waiting' || targetRoom.guest) {
+      await remove(ref(db, `rankedQueue/${targetKey}`)).catch(() => {});
+      continue;
+    }
+
+    // Cancelar mi sala vacía y unirme como guest a la sala más antigua
+    await remove(ref(db, `rankedQueue/${myRoomCode}`)).catch(() => {});
+    await remove(ref(db, `rooms/${myRoomCode}`)).catch(() => {});
+    await remove(ref(db, `rankedQueue/${targetKey}`)).catch(() => {});
+
+    const guest: OnlinePlayerInfo = {
+      uid,
+      name: profile.name,
+      avatar: profile.avatar,
+      elo: profile.elo,
+      countryCode: profile.countryCode ?? 'PE',
+      equippedEffect: profile.equippedEffect,
+      equippedTitle: profile.equippedTitle,
+    };
+
+    const updated: OnlineRoom = {
+      ...targetRoom,
+      guest,
+      status: 'playing',
+      updatedAt: Date.now(),
+    };
+
+    await update(
+      targetRef,
+      sanitizeForFirebase({
+        guest,
+        status: 'playing',
+        updatedAt: updated.updatedAt,
+      })
+    );
+
+    return { room: updated, myRole: 2 };
+  }
+
+  return null;
+}
+
 /** Publica un nuevo estado de partida en Firebase. */
 export async function pushRoomState(code: string, state: GameState): Promise<void> {
   const db = assertDbReady();

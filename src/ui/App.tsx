@@ -103,6 +103,7 @@ import {
   subscribeRoomPresence,
   subscribeToPublicRooms,
   subscribeToRoom,
+  tryMergeWaitingRankedRoom,
 } from '../multiplayer/roomService';
 import { RARITY_META, SHOP_CATALOG, ShopCategory, getShopItem } from '../multiplayer/shop';
 import { AvatarIcon } from './AvatarIcon';
@@ -343,6 +344,29 @@ export const App: React.FC = () => {
     });
     return () => unsub();
   }, [onlineRoom?.code, screen]);
+
+  // Re-emparejamiento automático cada 2s si dos jugadores pulsaron "Buscar Ranked" al mismo tiempo
+  useEffect(() => {
+    if (!onlineRoom || !onlineRoom.ranked || onlineRoom.status !== 'waiting') return;
+
+    const interval = window.setInterval(() => {
+      void tryMergeWaitingRankedRoom(onlineRoom.code, profile).then((merged) => {
+        if (!merged) return;
+        resultRecordedRef.current = false;
+        setMatchMode('online-ranked');
+        setOnlineRoom(merged.room);
+        setMyOnlineRole(merged.myRole);
+        setGameState(merged.room.state);
+        setInteractionMode('auto');
+        setEnemyConnected(true);
+        setDisconnectSecondsLeft(null);
+        setVersusCountdown(3);
+        setScreen('game');
+      });
+    }, 2000);
+
+    return () => window.clearInterval(interval);
+  }, [onlineRoom?.code, onlineRoom?.ranked, onlineRoom?.status, profile]);
 
   // Presencia en tiempo real dentro de la sala (rival conectado / desconectado)
   useEffect(() => {
@@ -1589,7 +1613,7 @@ export const App: React.FC = () => {
                 {currentSeason.label}
               </span>
               <span style={{ color: 'var(--text-muted)' }}>
-                Reinicio cada 2 meses · Faltan <strong style={{ color: '#fbbf24' }}>{currentSeason.daysLeft}d</strong>
+                Se restablece el <strong style={{ color: '#fbbf24' }}>{currentSeason.resetDateLabel}</strong> (faltan {currentSeason.daysLeft}d)
               </span>
             </div>
 
