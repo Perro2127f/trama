@@ -25,11 +25,11 @@ export interface LeagueInfo {
 }
 
 export function getLeagueForElo(elo: number): LeagueInfo {
-  if (elo >= 1800) return { name: 'Gran Maestro', color: '#ffc94a' };
-  if (elo >= 1600) return { name: 'Diamante', color: '#60a5fa' };
-  if (elo >= 1450) return { name: 'Platino', color: '#2dd4bf' };
-  if (elo >= 1300) return { name: 'Oro', color: '#f5b942' };
-  if (elo >= 1150) return { name: 'Plata', color: '#cbd5e1' };
+  if (elo >= 1200) return { name: 'Gran Maestro', color: '#ffc94a' };
+  if (elo >= 800) return { name: 'Diamante', color: '#60a5fa' };
+  if (elo >= 500) return { name: 'Platino', color: '#2dd4bf' };
+  if (elo >= 300) return { name: 'Oro', color: '#f5b942' };
+  if (elo >= 150) return { name: 'Plata', color: '#cbd5e1' };
   return { name: 'Bronce', color: '#e08a5b' };
 }
 

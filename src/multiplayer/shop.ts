@@ -85,11 +85,20 @@ export const SHOP_CATALOG: ShopItem[] = [
   {
     id: 'theme_default',
     category: 'theme',
-    name: 'Índigo & Obsidiana',
-    description: 'Acabado táctico por defecto.',
+    name: 'Azul & Rojo',
+    description: 'Contraste clásico: Azul para ti y Rojo para el rival.',
     price: 0,
     rarity: 'common',
-    previewColor: '#6366f1',
+    previewColor: '#3b82f6',
+  },
+  {
+    id: 'theme_white_blue',
+    category: 'theme',
+    name: 'Blanco & Azul',
+    description: 'Peón azul brillante contra blanco marfil.',
+    price: 180,
+    rarity: 'rare',
+    previewColor: '#60a5fa',
   },
   {
     id: 'theme_crimson_emerald',

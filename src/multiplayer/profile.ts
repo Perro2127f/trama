@@ -72,7 +72,7 @@ export interface PlayerProfile {
   history: MatchRecord[];
 }
 
-const STORAGE_KEY = 'trama_player_profile_v4';
+const STORAGE_KEY = 'trama_player_profile_v5';
 const INITIAL_COINS = 100;
 
 function generateLocalId(): string {
@@ -227,7 +227,7 @@ export function subscribeToCloudProfile(
   const playerRef = ref(db, `players/${uid}`);
   return onValue(playerRef, (snap) => {
     if (!snap.exists()) return;
-    const cloud = snap.val() as Partial<PlayerProfile>;
+    const cloud = snap.val() as Partial<PlayerProfile> & { updatedAt?: number };
     const merged: PlayerProfile = {
       id: uid,
       name: cloud.name || localFallback.name,

@@ -11,12 +11,12 @@
   --accent: #059669;
   --accent-hover: #34d399;
   --accent-grad: linear-gradient(135deg, #047857 0%, #10b981 52%, #6ee7b7 100%);
-  --p1: #10b981;
-  --p1-light: #a7f3d0;
-  --p1-glow: rgba(16, 185, 129, 0.48);
-  --p2: #94a3b8;
-  --p2-light: #f1f5f9;
-  --p2-glow: rgba(148, 163, 184, 0.35);
+  --p1: #3b82f6;
+  --p1-light: #93c5fd;
+  --p1-glow: rgba(59, 130, 246, 0.48);
+  --p2: #ef4444;
+  --p2-light: #fca5a5;
+  --p2-glow: rgba(239, 68, 68, 0.42);
   --success: #4ade80;
   --danger: #ef4444;
   --gold: #f59e0b;
@@ -24,6 +24,15 @@
 }
 
 /* Skins de peones y tablero (Tienda) */
+.theme_white_blue {
+  --p1: #3b82f6;
+  --p1-light: #93c5fd;
+  --p1-glow: rgba(59, 130, 246, 0.48);
+  --p2: #f8fafc;
+  --p2-light: #ffffff;
+  --p2-glow: rgba(248, 250, 252, 0.45);
+}
+
 .theme_crimson_emerald {
   --p1: #f97316;
   --p1-light: #fed7aa;
@@ -831,8 +840,8 @@ button {
 }
 
 .pawn-2 {
-  background: radial-gradient(circle at 32% 28%, var(--p2-light), #374151);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 -2px 4px rgba(0, 0, 0, 0.45);
+  background: radial-gradient(circle at 32% 28%, var(--p2-light), var(--p2));
+  box-shadow: 0 4px 12px var(--p2-glow), inset 0 -2px 4px rgba(0, 0, 0, 0.38);
 }
 
 .pawn-active {
@@ -1458,6 +1467,61 @@ button {
   max-height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
+}
+
+@media (min-width: 900px) {
+  .app-shell.in-game .game-view {
+    flex: 1;
+    min-height: 0;
+    padding: 8px 16px 12px;
+    align-content: center;
+  }
+  .app-shell.in-game .board-column {
+    width: min(94vw, calc(100dvh - 205px), 460px);
+    gap: 6px;
+  }
+  .app-shell.in-game .player-bar {
+    padding: 7px 12px;
+  }
+}
+
+.hud-elo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.result-trophy-box {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 10px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  color: #60a5fa;
+}
+
+.result-rating-card {
+  margin: 16px 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.1), rgba(5, 22, 16, 0.75));
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.result-rating-card.loss {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.1), rgba(5, 22, 16, 0.75));
 }
 
 @media (max-width: 899px) {

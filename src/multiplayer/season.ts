@@ -59,9 +59,9 @@ export function getCurrentSeason(now: Date = new Date()): SeasonInfo {
   };
 }
 
-/** Calcula el soft-reset de ELO al iniciar una nueva temporada (equilibrado hacia 1200). */
+/** Calcula el soft-reset de Trofeos al iniciar una nueva temporada. */
 export function calculateSeasonResetElo(previousElo: number): number {
-  return Math.max(100, Math.round(1200 + (previousElo - 1200) * 0.5));
+  return Math.max(0, Math.round(previousElo * 0.5));
 }
 
 /** Calcula la recompensa de monedas al cerrar una temporada según tu liga. */

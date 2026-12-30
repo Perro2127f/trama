@@ -324,9 +324,9 @@ function defaultAchievements(): Achievement[] {
     {
       id: 'ach_elo_1300',
       title: 'Ascenso a Oro',
-      description: 'Alcanza 1300 Hilos.',
+      description: 'Alcanza 300 Trofeos.',
       progress: 0,
-      target: 1300,
+      target: 300,
       rewardCoins: 120,
       claimed: false,
     },

@@ -1,12 +1,12 @@
 /**
- * Tablero interactivo 9x9 de TRAMA con acabado mate táctico:
+ * Tablero interactivo 9x9 de TRAMA:
  * - Perspectiva tipo Clash Royale (flipBoard): enemigo arriba, tú abajo
- * - Coronas sutiles grabadas en las filas meta
- * - Coordenadas algebraicas a-i y 1-9
- * - Soporte para Clásico, Caza de Corona, Rey de la Colina, Sprint y 2v2
+ * - Arrastrar y soltar muros (desde los botones Horizontal/Vertical o sobre el tablero)
+ *   con previsualización en tiempo real verde (legal) / roja (ilegal)
+ * - Modo Peón por defecto para evitar colocación accidental de muros en móvil
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crown } from 'lucide-react';
 import {
   BOARD_SIZE,
@@ -28,26 +28,32 @@ interface BoardProps {
   state: GameState;
   interactive: boolean;
   interactionMode: InteractionMode;
+  externalDragWall?: WallOrientation | null;
   themeId?: string;
   flipBoard?: boolean;
   showCoords?: boolean;
   reducedMotion?: boolean;
   onMove: (move: Move) => void;
   onInvalidAttempt?: (reason?: string) => void;
+  onExternalDragEnd?: () => void;
 }
 
 export const Board: React.FC<BoardProps> = ({
   state,
   interactive,
   interactionMode,
+  externalDragWall = null,
   themeId = 'theme_default',
   flipBoard = true,
   showCoords = true,
   reducedMotion = false,
   onMove,
   onInvalidAttempt,
+  onExternalDragEnd,
 }) => {
   const [hoveredWall, setHoveredWall] = useState<Wall | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const isBoardDraggingRef = useRef(false);
 
   const colLabels = flipBoard ? [...BASE_COLS].reverse() : BASE_COLS;
   const rowLabels = flipBoard ? [...BASE_ROWS].reverse() : BASE_ROWS;
@@ -64,6 +70,82 @@ export const Board: React.FC<BoardProps> = ({
     if (!hoveredWall || !interactive) return false;
     return isWallPlacementLegal(state, hoveredWall);
   }, [hoveredWall, interactive, state]);
+
+  const activeWallsLeft =
+    state.variant === 'teams-2v2' && state.seatWallsRemaining
+      ? state.seatWallsRemaining[state.activeSeat]
+      : state.wallsRemaining[state.currentTurn];
+
+  /** Convierte coordenadas de pantalla (dedo/ratón) al muro más cercano del tablero. */
+  const getWallFromClientXY = useCallback(
+    (clientX: number, clientY: number, orientation: WallOrientation): Wall | null => {
+      const el = gridRef.current;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+
+      const x = (clientX - rect.left) / rect.width;
+      const y = (clientY - rect.top) / rect.height;
+      if (x < -0.06 || x > 1.06 || y < -0.06 || y > 1.06) return null;
+
+      const clampedX = Math.max(0, Math.min(1, x));
+      const clampedY = Math.max(0, Math.min(1, y));
+
+      const vr = Math.max(0, Math.min(WALL_GRID_SIZE - 1, Math.round(clampedY * BOARD_SIZE - 1)));
+      const vc = Math.max(0, Math.min(WALL_GRID_SIZE - 1, Math.round(clampedX * BOARD_SIZE - 1)));
+
+      return {
+        row: flipBoard ? WALL_GRID_SIZE - 1 - vr : vr,
+        col: flipBoard ? WALL_GRID_SIZE - 1 - vc : vc,
+        orientation,
+        owner: state.currentTurn,
+      };
+    },
+    [flipBoard, state.currentTurn]
+  );
+
+  // Manejo de arrastrar y soltar desde los botones externos Horizontal / Vertical
+  useEffect(() => {
+    if (!externalDragWall || !interactive || state.winner !== null || activeWallsLeft <= 0) {
+      return;
+    }
+
+    const handleMove = (e: PointerEvent) => {
+      const wall = getWallFromClientXY(e.clientX, e.clientY, externalDragWall);
+      setHoveredWall(wall);
+    };
+
+    const handleUp = (e: PointerEvent) => {
+      const wall = getWallFromClientXY(e.clientX, e.clientY, externalDragWall);
+      setHoveredWall(null);
+      onExternalDragEnd?.();
+      if (wall) {
+        if (isWallPlacementLegal(state, wall)) {
+          onMove({ type: 'wall', wall });
+        } else {
+          onInvalidAttempt?.();
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [
+    externalDragWall,
+    interactive,
+    state,
+    activeWallsLeft,
+    getWallFromClientXY,
+    onMove,
+    onInvalidAttempt,
+    onExternalDragEnd,
+  ]);
 
   const isSlotCoveredByWall = (
     wall: Wall,
@@ -119,11 +201,6 @@ export const Board: React.FC<BoardProps> = ({
     };
   };
 
-  const activeWallsLeft =
-    state.variant === 'teams-2v2' && state.seatWallsRemaining
-      ? state.seatWallsRemaining[state.activeSeat]
-      : state.wallsRemaining[state.currentTurn];
-
   const handleWallHover = (orientation: WallOrientation, r: number, c: number) => {
     if (!interactive || state.winner !== null || activeWallsLeft <= 0) {
       return;
@@ -148,6 +225,38 @@ export const Board: React.FC<BoardProps> = ({
     } else {
       setHoveredWall(wall);
       onInvalidAttempt?.();
+    }
+  };
+
+  // Arrastrar directamente sobre el tablero cuando está en modo Horizontal o Vertical
+  const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!interactive || state.winner !== null || activeWallsLeft <= 0) return;
+    if (interactionMode !== 'wall-H' && interactionMode !== 'wall-V') return;
+    const orient: WallOrientation = interactionMode === 'wall-H' ? 'H' : 'V';
+    isBoardDraggingRef.current = true;
+    setHoveredWall(getWallFromClientXY(e.clientX, e.clientY, orient));
+  };
+
+  const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isBoardDraggingRef.current) return;
+    if (interactionMode !== 'wall-H' && interactionMode !== 'wall-V') return;
+    const orient: WallOrientation = interactionMode === 'wall-H' ? 'H' : 'V';
+    setHoveredWall(getWallFromClientXY(e.clientX, e.clientY, orient));
+  };
+
+  const handleGridPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isBoardDraggingRef.current) return;
+    isBoardDraggingRef.current = false;
+    if (interactionMode !== 'wall-H' && interactionMode !== 'wall-V') return;
+    const orient: WallOrientation = interactionMode === 'wall-H' ? 'H' : 'V';
+    const wall = getWallFromClientXY(e.clientX, e.clientY, orient);
+    setHoveredWall(null);
+    if (wall) {
+      if (isWallPlacementLegal(state, wall)) {
+        onMove({ type: 'wall', wall });
+      } else {
+        onInvalidAttempt?.();
+      }
     }
   };
 
@@ -209,7 +318,6 @@ export const Board: React.FC<BoardProps> = ({
             onClick={() => handleCellClick(r, c)}
             aria-label={`Casilla ${BASE_COLS[c]}${BASE_ROWS[r]}`}
           >
-            {/* Coronas sutiles grabadas en las filas meta */}
             {(isGoalP1 || isGoalP2) && !hasAnyPawn && (
               <Crown
                 size={14}
@@ -279,7 +387,7 @@ export const Board: React.FC<BoardProps> = ({
               .filter(Boolean)
               .join(' ')}
             onMouseEnter={() => handleWallHover('H', r, c)}
-            onMouseLeave={() => setHoveredWall(null)}
+            onMouseLeave={() => !isBoardDraggingRef.current && setHoveredWall(null)}
             onClick={() => handleWallClick('H', r, c)}
           />
         );
@@ -303,7 +411,7 @@ export const Board: React.FC<BoardProps> = ({
               .filter(Boolean)
               .join(' ')}
             onMouseEnter={() => handleWallHover('V', r, c)}
-            onMouseLeave={() => setHoveredWall(null)}
+            onMouseLeave={() => !isBoardDraggingRef.current && setHoveredWall(null)}
             onClick={() => handleWallClick('V', r, c)}
           />
         );
@@ -329,7 +437,7 @@ export const Board: React.FC<BoardProps> = ({
               .filter(Boolean)
               .join(' ')}
             onMouseEnter={() => handleWallHover(fallbackOrientation, r, c)}
-            onMouseLeave={() => setHoveredWall(null)}
+            onMouseLeave={() => !isBoardDraggingRef.current && setHoveredWall(null)}
             onClick={() => handleWallClick(fallbackOrientation, r, c)}
           />
         );
@@ -341,8 +449,18 @@ export const Board: React.FC<BoardProps> = ({
     <div className={`board-frame ${themeId} ${reducedMotion ? 'reduced-motion' : ''}`}>
       <div className="board-middle-row">
         <div
+          ref={gridRef}
           className="board-grid"
-          onMouseLeave={() => setHoveredWall(null)}
+          style={{
+            touchAction:
+              interactionMode === 'wall-H' || interactionMode === 'wall-V' || externalDragWall
+                ? 'none'
+                : 'manipulation',
+          }}
+          onPointerDown={handleGridPointerDown}
+          onPointerMove={handleGridPointerMove}
+          onPointerUp={handleGridPointerUp}
+          onMouseLeave={() => !isBoardDraggingRef.current && setHoveredWall(null)}
           role="grid"
           aria-label="Tablero TRAMA de 9 por 9"
         >

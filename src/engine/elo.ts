@@ -3,7 +3,7 @@
  * Factor K=16 para jugadores novatos (< 10 partidas) y K=32 para el resto.
  */
 
-export const DEFAULT_ELO = 1200;
+export const DEFAULT_ELO = 0;
 export const NOVICE_GAMES_THRESHOLD = 10;
 export const K_NOVICE = 16;
 export const K_STANDARD = 32;
@@ -40,7 +40,7 @@ export function calculateEloUpdate(
   const kFactor = getKFactor(gamesPlayed);
   const expected = expectedScore(playerRating, opponentRating);
   const delta = Math.round(kFactor * (score - expected));
-  const newRating = Math.max(100, playerRating + delta);
+  const newRating = Math.max(0, playerRating + delta);
 
   return {
     newRating,

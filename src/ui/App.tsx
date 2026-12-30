@@ -44,6 +44,7 @@ import {
   resignGame,
   resolveTimeout,
 } from '../engine';
+import type { WallOrientation } from '../engine/types';
 import {
   COMMON_COUNTRIES,
   countryCodeToFlag,
@@ -206,7 +207,8 @@ export const App: React.FC = () => {
 
   const [matchMode, setMatchMode] = useState<MatchMode>('local');
   const [gameState, setGameState] = useState<GameState>(() => createInitialState());
-  const [interactionMode, setInteractionMode] = useState<InteractionMode>('auto');
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>('pawn');
+  const [externalDragWall, setExternalDragWall] = useState<WallOrientation | null>(null);
   const [versusCountdown, setVersusCountdown] = useState<number>(0);
   const [lastEloDelta, setLastEloDelta] = useState<number | null>(null);
   const [lastCoinsEarned, setLastCoinsEarned] = useState<number>(0);
@@ -307,7 +309,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const unsub = subscribeLeaderboard(profile, setRankingEntries);
     return () => unsub();
-  }, [profile.id, profile.isRegistered]);
+  }, [profile.id, profile.isRegistered, profile.elo, profile.wins, profile.gamesPlayed]);
 
   // Lista de salas públicas en tiempo real
   useEffect(() => {
@@ -357,7 +359,7 @@ export const App: React.FC = () => {
         setOnlineRoom(merged.room);
         setMyOnlineRole(merged.myRole);
         setGameState(merged.room.state);
-        setInteractionMode('auto');
+        setInteractionMode('pawn');
         setEnemyConnected(true);
         setDisconnectSecondsLeft(null);
         setVersusCountdown(3);
@@ -382,7 +384,7 @@ export const App: React.FC = () => {
       if (connected) {
         setDisconnectSecondsLeft(null);
       } else {
-        setDisconnectSecondsLeft((cur) => (cur === null ? 30 : cur));
+        setDisconnectSecondsLeft((cur) => (cur === null ? 5 : cur));
       }
     });
     return () => unsub();
@@ -601,7 +603,7 @@ export const App: React.FC = () => {
     setShowCreateRoomModal(false);
     setMatchMode(mode);
     setGameState(initial);
-    setInteractionMode('auto');
+    setInteractionMode('pawn');
     setVersusCountdown(3);
     setScreen('game');
   };
@@ -769,7 +771,7 @@ export const App: React.FC = () => {
       setOnlineRoom(room);
       setMyOnlineRole(myRole);
       setGameState(room.state);
-      setInteractionMode('auto');
+      setInteractionMode('pawn');
       if (room.status === 'playing') {
         setVersusCountdown(3);
         setScreen('game');
@@ -872,6 +874,12 @@ export const App: React.FC = () => {
       ? onlineRoom?.host.equippedTitle ?? 'title_default'
       : onlineRoom?.guest?.equippedTitle ?? 'title_default'
     : 'title_default';
+
+  const enemyElo = isOnline
+    ? enemyRole === 1
+      ? onlineRoom?.host.elo ?? 0
+      : onlineRoom?.guest?.elo ?? 0
+    : 0;
 
   const enemyCountryCode = isOnline
     ? enemyRole === 1
@@ -1063,7 +1071,7 @@ export const App: React.FC = () => {
                   </div>
                   <span className="elo-badge">
                     <Trophy size={13} />{' '}
-                    {profile.isRegistered ? `${profile.elo} Hilos · Top ${myRank}` : t.guestLabel}
+                    {profile.isRegistered ? `${profile.elo} Trofeos · Top ${myRank}` : t.guestLabel}
                   </span>
                 </div>
 
@@ -1232,7 +1240,7 @@ export const App: React.FC = () => {
                                 <CountryFlag code={r.host.countryCode} size={15} /> {r.host.name}
                               </div>
                               <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                                {modeLabel} · {r.host.elo} Hilos · #{r.code}
+                                {modeLabel} · {r.host.elo} Trofeos · #{r.code}
                               </div>
                             </div>
                           </div>
@@ -1746,6 +1754,9 @@ export const App: React.FC = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <span className="hud-elo-pill" title="Trofeos Ranked">
+                  <Trophy size={11} style={{ color: '#fbbf24' }} /> {enemyElo}
+                </span>
                 {gameState.currentTurn === enemyRole && (
                   <span
                     className={`clock-box ${turnSecondsLeft <= 8 ? 'low' : ''}`}
@@ -1768,6 +1779,8 @@ export const App: React.FC = () => {
               interactionMode={interactionMode}
               themeId={profile.equippedTheme}
               flipBoard={myRole === 1}
+              externalDragWall={externalDragWall}
+              onExternalDragEnd={() => setExternalDragWall(null)}
               onMove={handlePlayerMove}
               onInvalidAttempt={playErrorSound}
             />
@@ -1805,6 +1818,9 @@ export const App: React.FC = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <span className="hud-elo-pill" title="Tus Trofeos Ranked">
+                  <Trophy size={11} style={{ color: '#fbbf24' }} /> {profile.elo}
+                </span>
                 {gameState.currentTurn === myRole && (
                   <span
                     className={`clock-box ${turnSecondsLeft <= 8 ? 'low' : ''}`}
@@ -1828,7 +1844,11 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   className={`wall-toggle-btn ${interactionMode === 'wall-H' ? 'active' : ''}`}
-                  onClick={() => setInteractionMode((m) => (m === 'wall-H' ? 'auto' : 'wall-H'))}
+                  onPointerDown={() => {
+                    setInteractionMode('wall-H');
+                    setExternalDragWall('H');
+                  }}
+                  onClick={() => setInteractionMode((m) => (m === 'wall-H' ? 'pawn' : 'wall-H'))}
                 >
                   <span className="wall-bar-icon-h" />
                   <span>Horizontal</span>
@@ -1836,7 +1856,11 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   className={`wall-toggle-btn ${interactionMode === 'wall-V' ? 'active' : ''}`}
-                  onClick={() => setInteractionMode((m) => (m === 'wall-V' ? 'auto' : 'wall-V'))}
+                  onPointerDown={() => {
+                    setInteractionMode('wall-V');
+                    setExternalDragWall('V');
+                  }}
+                  onClick={() => setInteractionMode((m) => (m === 'wall-V' ? 'pawn' : 'wall-V'))}
                 >
                   <span className="wall-bar-icon-v" />
                   <span>Vertical</span>
@@ -1984,19 +2008,26 @@ export const App: React.FC = () => {
 
       {/* RESULTADO */}
       {screen === 'result' && (
-        <main className="main-container" style={{ maxWidth: 460 }}>
-          <div className="card" style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'center', color: '#fbbf24' }}>
-              <Trophy size={44} />
+        <main className="main-container" style={{ maxWidth: 440 }}>
+          <div className="card" style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 12, padding: 24 }}>
+            <div className="result-trophy-box">
+              <Trophy size={28} />
             </div>
-            <h2>
+            <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase', color: gameState.winner === myRole ? '#60a5fa' : '#f87171' }}>
+              {gameState.winner === 'draw'
+                ? 'EMPATE'
+                : gameState.winner === myRole
+                  ? 'VICTORIA LOGRADA'
+                  : 'DERROTA'}
+            </div>
+            <h2 style={{ fontSize: '1.4rem', margin: 0 }}>
               {gameState.winner === 'draw'
                 ? 'Empate por tiempo'
                 : gameState.winner === myRole
-                  ? `¡Victoria para ${myDisplayName}!`
-                  : `Victoria para ${enemyDisplayName}`}
+                  ? `${myDisplayName} ganó`
+                  : `${enemyDisplayName} ganó`}
             </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', margin: 0 }}>
               {gameState.moveHistory.length} jugadas ·{' '}
               {gameState.winReason === 'goal'
                 ? 'Meta alcanzada'
@@ -2010,35 +2041,33 @@ export const App: React.FC = () => {
                         ? 'Doble tiempo agotado'
                         : 'Rendición'}
             </p>
+            {lastEloDelta !== null && (
+              <div className={`result-rating-card ${lastEloDelta >= 0 ? '' : 'loss'}`}>
+                <div style={{ fontSize: '0.7rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 4 }}>
+                  ACTUALIZACIÓN DE TROFEOS
+                </div>
+                <div style={{ fontSize: '2rem', fontWeight: 900, lineHeight: 1.1, color: lastEloDelta >= 0 ? '#4ade80' : '#f87171' }}>
+                  {lastEloDelta >= 0 ? `+${lastEloDelta}` : lastEloDelta}
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                  {lastEloDelta >= 0 ? 'Trofeos Ranked aumentados' : 'Trofeos Ranked reducidos'} · Total: {profile.elo} · Top {myRank}
+                </div>
+              </div>
+            )}
             {lastCoinsEarned > 0 && (
               <div className="coins-pill" style={{ justifyContent: 'center' }}>
                 <Coins size={15} /> +{lastCoinsEarned} monedas
                 {profile.winStreak > 0 ? ` · Racha x${profile.winStreak}` : ''}
               </div>
             )}
-            {lastEloDelta !== null && (
-              <div
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  background: 'var(--surface-2)',
-                  border: '1px solid var(--border)',
-                  fontWeight: 700,
-                  color: lastEloDelta >= 0 ? '#4ade80' : '#f87171',
-                }}
-              >
-                Top {myRank} · {lastEloDelta >= 0 ? `+${lastEloDelta}` : lastEloDelta} Hilos (Total:{' '}
-                {profile.elo})
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
               {(matchMode === 'local' || matchMode === 'ai') && (
                 <button type="button" className="btn-cta" style={{ flex: 1 }} onClick={() => startLocalOrAI(matchMode, gameState.variant)}>
                   Revancha
                 </button>
               )}
-              <button type="button" className="btn-dark" style={{ flex: 1 }} onClick={() => setScreen('home')}>
-                Inicio
+              <button type="button" className="btn-cta" style={{ flex: 1 }} onClick={() => setScreen('home')}>
+                Volver al Inicio
               </button>
             </div>
           </div>
@@ -2174,7 +2203,7 @@ export const App: React.FC = () => {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, textAlign: 'center', background: '#071b14', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}>
-              <div><strong style={{ color: '#fbbf24' }}>{profile.elo}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Hilos</div></div>
+              <div><strong style={{ color: '#fbbf24' }}>{profile.elo}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Trofeos</div></div>
               <div><strong style={{ color: '#4ade80' }}>{profile.wins}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Victorias</div></div>
               <div><strong style={{ color: '#f87171' }}>{profile.losses}</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Derrotas</div></div>
               <div><strong style={{ color: '#34d399' }}>{winRate}%</strong><div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Win Rate</div></div>
@@ -2217,7 +2246,7 @@ export const App: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Guarda tu progreso, monedas, Hilos y cosméticos en la nube. Es obligatorio tener cuenta para buscar partidas online.
+              Guarda tu progreso, monedas, Trofeos y cosméticos en la nube. Es obligatorio tener cuenta para buscar partidas online.
             </p>
 
             {authError && (
