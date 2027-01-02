@@ -611,3 +611,21 @@ export function subscribeRoomPresence(
     void set(myConnRef, false).catch(() => {});
   };
 }
+
+/** Reinicia una sala privada (amigos) para jugar la revancha de inmediato. */
+export async function rematchPrivateRoom(room: OnlineRoom): Promise<GameState> {
+  const db = assertDbReady();
+  const nextState = createRandomStartState({
+    variant: room.state.variant,
+    wallsPerPlayer: room.state.variant === 'no-walls' ? 0 : 10,
+    initialTimeMs: 5 * 60 * 1000,
+    incrementMs: room.state.incrementMs ?? 3 * 1000,
+  });
+  const cleanState = JSON.parse(JSON.stringify(nextState));
+  await update(ref(db, `rooms/${room.code}`), {
+    status: 'playing',
+    state: cleanState,
+    updatedAt: Date.now(),
+  });
+  return nextState;
+}

@@ -1390,7 +1390,11 @@ button {
     white-space: nowrap;
   }
   .online-badge {
-    display: none;
+    display: inline-flex;
+    padding: 2px 7px;
+    font-size: 0.68rem;
+    gap: 4px;
+    white-space: nowrap;
   }
   .nav-tabs {
     order: 3;
@@ -1524,6 +1528,62 @@ button {
   background: linear-gradient(180deg, rgba(239, 68, 68, 0.1), rgba(5, 22, 16, 0.75));
 }
 
+.app-footer {
+  margin-top: auto;
+  padding: 16px 20px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: rgba(5, 22, 16, 0.78);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.app-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.app-footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app-footer-link:hover {
+  color: var(--accent-hover);
+}
+
+.cookie-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  max-width: 680px;
+  margin: 0 auto;
+  z-index: 95;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(11, 36, 27, 0.96);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
 @media (max-width: 899px) {
   .app-shell.in-game .top-nav {
     padding: 5px 10px;
@@ -1570,6 +1630,7 @@ button {
     padding: 7px 6px;
     flex-direction: row;
     gap: 6px;
+    touch-action: none;
   }
   .app-shell.in-game .wall-bar-icon-v {
     height: 14px;

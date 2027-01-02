@@ -78,14 +78,16 @@ export const Board: React.FC<BoardProps> = ({
 
   /** Convierte coordenadas de pantalla (dedo/ratón) al muro más cercano del tablero. */
   const getWallFromClientXY = useCallback(
-    (clientX: number, clientY: number, orientation: WallOrientation): Wall | null => {
+    (clientX: number, clientY: number, orientation: WallOrientation, isTouch = false): Wall | null => {
       const el = gridRef.current;
       if (!el) return null;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
 
+      // En móvil desplazamos 26px hacia arriba para que el dedo no tape la previsualización
+      const effectiveY = isTouch ? clientY - 26 : clientY;
       const x = (clientX - rect.left) / rect.width;
-      const y = (clientY - rect.top) / rect.height;
+      const y = (effectiveY - rect.top) / rect.height;
       if (x < -0.06 || x > 1.06 || y < -0.06 || y > 1.06) return null;
 
       const clampedX = Math.max(0, Math.min(1, x));
@@ -111,12 +113,12 @@ export const Board: React.FC<BoardProps> = ({
     }
 
     const handleMove = (e: PointerEvent) => {
-      const wall = getWallFromClientXY(e.clientX, e.clientY, externalDragWall);
+      const wall = getWallFromClientXY(e.clientX, e.clientY, externalDragWall, e.pointerType === 'touch');
       setHoveredWall(wall);
     };
 
     const handleUp = (e: PointerEvent) => {
-      const wall = getWallFromClientXY(e.clientX, e.clientY, externalDragWall);
+      const wall = getWallFromClientXY(e.clientX, e.clientY, externalDragWall, e.pointerType === 'touch');
       setHoveredWall(null);
       onExternalDragEnd?.();
       if (wall) {
@@ -228,28 +230,29 @@ export const Board: React.FC<BoardProps> = ({
     }
   };
 
-  // Arrastrar directamente sobre el tablero cuando está en modo Horizontal o Vertical
+  // Arrastrar directamente sobre el tablero SOLO en móvil (táctil) cuando está en modo muro
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') return;
     if (!interactive || state.winner !== null || activeWallsLeft <= 0) return;
     if (interactionMode !== 'wall-H' && interactionMode !== 'wall-V') return;
     const orient: WallOrientation = interactionMode === 'wall-H' ? 'H' : 'V';
     isBoardDraggingRef.current = true;
-    setHoveredWall(getWallFromClientXY(e.clientX, e.clientY, orient));
+    setHoveredWall(getWallFromClientXY(e.clientX, e.clientY, orient, true));
   };
 
   const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isBoardDraggingRef.current) return;
+    if (e.pointerType !== 'touch' || !isBoardDraggingRef.current) return;
     if (interactionMode !== 'wall-H' && interactionMode !== 'wall-V') return;
     const orient: WallOrientation = interactionMode === 'wall-H' ? 'H' : 'V';
-    setHoveredWall(getWallFromClientXY(e.clientX, e.clientY, orient));
+    setHoveredWall(getWallFromClientXY(e.clientX, e.clientY, orient, true));
   };
 
   const handleGridPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isBoardDraggingRef.current) return;
+    if (e.pointerType !== 'touch' || !isBoardDraggingRef.current) return;
     isBoardDraggingRef.current = false;
     if (interactionMode !== 'wall-H' && interactionMode !== 'wall-V') return;
     const orient: WallOrientation = interactionMode === 'wall-H' ? 'H' : 'V';
-    const wall = getWallFromClientXY(e.clientX, e.clientY, orient);
+    const wall = getWallFromClientXY(e.clientX, e.clientY, orient, true);
     setHoveredWall(null);
     if (wall) {
       if (isWallPlacementLegal(state, wall)) {

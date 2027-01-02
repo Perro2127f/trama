@@ -49,6 +49,15 @@ export const BASE_AVATARS: AvatarId[] = [
   'target',
 ];
 
+export interface FriendEntry {
+  uid: string;
+  name: string;
+  avatar: AvatarId;
+  countryCode?: string;
+  elo: number;
+  addedAt: number;
+}
+
 export interface PlayerProfile {
   id: string;
   name: string;
@@ -70,6 +79,7 @@ export interface PlayerProfile {
   losses: number;
   draws: number;
   history: MatchRecord[];
+  friends?: FriendEntry[];
 }
 
 const STORAGE_KEY = 'trama_player_profile_v5';
@@ -204,6 +214,7 @@ async function syncProfileToCloud(profile: PlayerProfile): Promise<void> {
         losses: profile.losses,
         draws: profile.draws,
         history: profile.history.slice(0, 20),
+        friends: profile.friends ?? [],
         updatedAt: Date.now(),
       })
     );
@@ -253,6 +264,7 @@ export function subscribeToCloudProfile(
       losses: cloud.losses ?? 0,
       draws: cloud.draws ?? 0,
       history: Array.isArray(cloud.history) ? cloud.history : [],
+      friends: Array.isArray(cloud.friends) ? cloud.friends : localFallback.friends ?? [],
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -314,6 +326,7 @@ export async function syncOrLoadCloudProfile(
         losses: cloud.losses ?? 0,
         draws: cloud.draws ?? 0,
         history: Array.isArray(cloud.history) ? cloud.history : [],
+        friends: Array.isArray(cloud.friends) ? cloud.friends : localFallback.friends ?? [],
       };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -471,14 +484,38 @@ export function recordMatchResult(
     elo: nextElo,
     coins: profile.coins + coinsEarned,
     winStreak: isRanked ? nextStreak : profile.winStreak ?? 0,
-    // Solo las partidas Rankeadas cuentan para el Ranking competitivo (V / D / J / Hilos)
-    gamesPlayed: isRanked ? profile.gamesPlayed + 1 : profile.gamesPlayed,
-    wins: isRanked ? profile.wins + (params.result === 'win' ? 1 : 0) : profile.wins,
-    losses: isRanked ? profile.losses + (params.result === 'loss' ? 1 : 0) : profile.losses,
-    draws: isRanked ? profile.draws + (params.result === 'draw' ? 1 : 0) : profile.draws,
+    // Guardar victorias, derrotas y partidas jugadas siempre en la DB
+    gamesPlayed: profile.gamesPlayed + 1,
+    wins: profile.wins + (params.result === 'win' ? 1 : 0),
+    losses: profile.losses + (params.result === 'loss' ? 1 : 0),
+    draws: profile.draws + (params.result === 'draw' ? 1 : 0),
     history: [record, ...profile.history].slice(0, 30),
   };
 
   saveProfile(updatedProfile);
   return { updatedProfile, eloDelta, coinsEarned, newStreak: nextStreak };
+}
+
+/** Agrega un amigo al perfil local y en la nube. */
+export function addFriendToProfile(profile: PlayerProfile, friend: FriendEntry): PlayerProfile {
+  const existing = profile.friends ?? [];
+  if (existing.some((f) => f.uid === friend.uid || f.name.toLowerCase() === friend.name.toLowerCase())) {
+    return profile;
+  }
+  const updated: PlayerProfile = {
+    ...profile,
+    friends: [friend, ...existing].slice(0, 40),
+  };
+  saveProfile(updated);
+  return updated;
+}
+
+/** Elimina un amigo del perfil local y en la nube. */
+export function removeFriendFromProfile(profile: PlayerProfile, uid: string): PlayerProfile {
+  const updated: PlayerProfile = {
+    ...profile,
+    friends: (profile.friends ?? []).filter((f) => f.uid !== uid),
+  };
+  saveProfile(updated);
+  return updated;
 }

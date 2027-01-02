@@ -26,7 +26,9 @@ import {
   Target,
   Trophy,
   User,
+  UserPlus,
   Users,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -62,10 +64,12 @@ import {
   AvatarId,
   BASE_AVATARS,
   PlayerProfile,
+  addFriendToProfile,
   applySeasonRolloverIfNeeded,
   buyOrEquipShopItem,
   loadProfile,
   recordMatchResult,
+  removeFriendFromProfile,
   resetProfile,
   saveProfile,
   subscribeToCloudProfile,
@@ -99,6 +103,7 @@ import {
   findOrCreateRankedMatch,
   joinPrivateRoom,
   pushRoomState,
+  rematchPrivateRoom,
   sendRoomEmote,
   subscribeOnlineCount,
   subscribeRoomPresence,
@@ -122,7 +127,7 @@ import {
   setSoundEnabled,
 } from './sound';
 
-type Screen = 'home' | 'shop' | 'ranking' | 'guide' | 'game' | 'result' | 'settings';
+type Screen = 'home' | 'shop' | 'ranking' | 'friends' | 'guide' | 'game' | 'result' | 'settings';
 type MatchMode = 'local' | 'ai' | 'online-private' | 'online-ranked';
 
 interface AppSettings {
@@ -188,6 +193,7 @@ export const App: React.FC = () => {
   const [showRewardsModal, setShowRewardsModal] = useState(false);
   const [rewardsTab, setRewardsTab] = useState<'calendar' | 'achievements'>('calendar');
   const [rankingEntries, setRankingEntries] = useState<RankingEntry[]>([]);
+  const [friendQuery, setFriendQuery] = useState('');
 
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showCreateRoomModal, setShowCreateRoomModal] = useState(false);
@@ -200,6 +206,14 @@ export const App: React.FC = () => {
   const [showBugModal, setShowBugModal] = useState(false);
   const [bugCategory, setBugCategory] = useState<BugReport['category']>('bug');
   const [bugMessage, setBugMessage] = useState('');
+  const [legalModal, setLegalModal] = useState<'privacy' | 'cookies' | 'terms' | null>(null);
+  const [cookieAccepted, setCookieAccepted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('trama_cookies_accepted') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [toast, setToast] = useState<string | null>(null);
 
   const [shopCategory, setShopCategory] = useState<ShopCategory>('title');
@@ -337,7 +351,11 @@ export const App: React.FC = () => {
           setActiveEmote((cur) => (cur?.timestamp === updated.emote?.timestamp ? null : cur));
         }, 2200);
       }
-      if (updated.status === 'playing' && updated.guest && screen !== 'game' && screen !== 'result') {
+      if (updated.status === 'playing' && updated.guest && updated.state.winner === null && screen !== 'game') {
+        resultRecordedRef.current = false;
+        setLastEloDelta(null);
+        setLastCoinsEarned(0);
+        setInteractionMode('pawn');
         setEnemyConnected(true);
         setDisconnectSecondsLeft(null);
         setVersusCountdown(3);
@@ -959,10 +977,10 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
-            className={`nav-tab ${screen === 'guide' ? 'active' : ''}`}
-            onClick={() => setScreen('guide')}
+            className={`nav-tab ${screen === 'friends' ? 'active' : ''}`}
+            onClick={() => setScreen('friends')}
           >
-            <BookOpen size={15} /> {t.navGuide}
+            <Users size={15} /> {lang === 'es' ? 'Amigos' : 'Friends'}
           </button>
           <button
             type="button"
@@ -1634,12 +1652,157 @@ export const App: React.FC = () => {
                           </div>
                         </div>
                       </div>
-                      <span className="elo-badge">{entry.elo}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {!entry.isCurrentUser && (
+                          <button
+                            type="button"
+                            className="mode-chip"
+                            style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                            onClick={() => {
+                              const already = (profile.friends ?? []).some((f) => f.uid === entry.id);
+                              if (already) {
+                                showToast(`${entry.name} ya está en tus amigos.`);
+                                return;
+                              }
+                              const next = addFriendToProfile(profile, {
+                                uid: entry.id,
+                                name: entry.name,
+                                avatar: entry.avatar,
+                                countryCode: entry.countryCode,
+                                elo: entry.elo,
+                                addedAt: Date.now(),
+                              });
+                              setProfile(next);
+                              showToast(`${entry.name} agregado a Amigos.`);
+                            }}
+                          >
+                            <UserPlus size={12} />{' '}
+                            {(profile.friends ?? []).some((f) => f.uid === entry.id) ? 'Amigo' : 'Agregar'}
+                          </button>
+                        )}
+                        <span className="elo-badge">{entry.elo}</span>
+                      </div>
                     </div>
                   );
                 })
               )}
             </div>
+          </div>
+        </main>
+      )}
+
+      {/* AMIGOS */}
+      {screen === 'friends' && (
+        <main className="main-container" style={{ maxWidth: 680 }}>
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+                <Users size={20} color="#34d399" /> Amigos ({(profile.friends ?? []).length})
+              </h2>
+              <button
+                type="button"
+                className="btn-cta"
+                style={{ width: 'auto', padding: '8px 14px', fontSize: '0.84rem' }}
+                onClick={() => {
+                  setCreateRoomPublic(false);
+                  setShowCreateRoomModal(true);
+                }}
+              >
+                <Swords size={14} /> Crear Sala para Amigos
+              </button>
+            </div>
+
+            <form
+              style={{ display: 'flex', gap: 8 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = friendQuery.trim();
+                if (!q) return;
+                const found = rankingEntries.find(
+                  (r) =>
+                    !r.isCurrentUser &&
+                    (r.name.toLowerCase() === q.toLowerCase() || r.id.toLowerCase() === q.toLowerCase())
+                );
+                if (!found) {
+                  showToast('Jugador no encontrado en el Ranking activo.');
+                  return;
+                }
+                const next = addFriendToProfile(profile, {
+                  uid: found.id,
+                  name: found.name,
+                  avatar: found.avatar,
+                  countryCode: found.countryCode,
+                  elo: found.elo,
+                  addedAt: Date.now(),
+                });
+                setProfile(next);
+                setFriendQuery('');
+                showToast(`${found.name} agregado a Amigos.`);
+              }}
+            >
+              <input
+                className="input-field"
+                style={{ flex: 1 }}
+                placeholder="Buscar amigo por nombre exacto del Ranking..."
+                value={friendQuery}
+                onChange={(e) => setFriendQuery(e.target.value)}
+              />
+              <button type="submit" className="btn-dark" style={{ padding: '8px 14px' }}>
+                <UserPlus size={14} /> Agregar
+              </button>
+            </form>
+
+            {(profile.friends ?? []).length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                Aún no tienes amigos agregados. Agrega jugadores desde el Ranking o por su nombre arriba y desafíalos en una sala privada con revancha.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(profile.friends ?? []).map((f) => {
+                  const live = rankingEntries.find((r) => r.id === f.uid);
+                  const currentElo = live?.elo ?? f.elo;
+                  return (
+                    <div key={f.uid} className="ranking-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span className="avatar-circle" style={{ width: 32, height: 32 }}>
+                          <AvatarIcon id={live?.avatar ?? f.avatar} size={15} />
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <CountryFlag code={live?.countryCode ?? f.countryCode} size={15} />
+                            <span>{live?.name ?? f.name}</span>
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            {currentElo} Trofeos · {getLeagueForElo(currentElo).name}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn-cta"
+                          style={{ width: 'auto', padding: '6px 10px', fontSize: '0.76rem' }}
+                          onClick={() => {
+                            setCreateRoomPublic(false);
+                            setShowCreateRoomModal(true);
+                          }}
+                        >
+                          <Swords size={13} /> Retar
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Eliminar amigo"
+                          onClick={() => setProfile(removeFriendFromProfile(profile, f.uid))}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </main>
       )}
@@ -1844,9 +2007,11 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   className={`wall-toggle-btn ${interactionMode === 'wall-H' ? 'active' : ''}`}
-                  onPointerDown={() => {
-                    setInteractionMode('wall-H');
-                    setExternalDragWall('H');
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'touch') {
+                      setInteractionMode('wall-H');
+                      setExternalDragWall('H');
+                    }
                   }}
                   onClick={() => setInteractionMode((m) => (m === 'wall-H' ? 'pawn' : 'wall-H'))}
                 >
@@ -1856,9 +2021,11 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   className={`wall-toggle-btn ${interactionMode === 'wall-V' ? 'active' : ''}`}
-                  onPointerDown={() => {
-                    setInteractionMode('wall-V');
-                    setExternalDragWall('V');
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'touch') {
+                      setInteractionMode('wall-V');
+                      setExternalDragWall('V');
+                    }
                   }}
                   onClick={() => setInteractionMode((m) => (m === 'wall-V' ? 'pawn' : 'wall-V'))}
                 >
@@ -2066,7 +2233,21 @@ export const App: React.FC = () => {
                   Revancha
                 </button>
               )}
-              <button type="button" className="btn-cta" style={{ flex: 1 }} onClick={() => setScreen('home')}>
+              {matchMode === 'online-private' && onlineRoom && (
+                <button
+                  type="button"
+                  className="btn-cta"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    void rematchPrivateRoom(onlineRoom).catch((err) =>
+                      showToast(err instanceof Error ? err.message : 'No se pudo iniciar la revancha.')
+                    );
+                  }}
+                >
+                  Revancha
+                </button>
+              )}
+              <button type="button" className="btn-dark" style={{ flex: 1 }} onClick={() => setScreen('home')}>
                 Volver al Inicio
               </button>
             </div>
@@ -2578,6 +2759,103 @@ export const App: React.FC = () => {
               Enviar reporte
             </button>
           </div>
+        </div>
+      )}
+
+      {screen !== 'game' && (
+        <footer className="app-footer">
+          <span>TRAMA · Quoridor Estratégico 9×9</span>
+          <div className="app-footer-links">
+            <button type="button" className="app-footer-link" onClick={() => setScreen('guide')}>
+              <BookOpen size={14} /> {t.navGuide}
+            </button>
+            <button type="button" className="app-footer-link" onClick={() => setScreen('friends')}>
+              <Users size={14} /> {lang === 'es' ? 'Amigos' : 'Friends'}
+            </button>
+            <button type="button" className="app-footer-link" onClick={() => setLegalModal('privacy')}>
+              <Shield size={14} /> {lang === 'es' ? 'Privacidad' : 'Privacy'}
+            </button>
+            <button type="button" className="app-footer-link" onClick={() => setLegalModal('cookies')}>
+              Cookies
+            </button>
+            <button type="button" className="app-footer-link" onClick={() => setLegalModal('terms')}>
+              {lang === 'es' ? 'Términos' : 'Terms'}
+            </button>
+            <button type="button" className="app-footer-link" onClick={() => setShowBugModal(true)}>
+              <Bug size={14} /> {t.reportBug}
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {legalModal && (
+        <div className="modal-backdrop" onClick={() => setLegalModal(null)}>
+          <div className="card modal-card" style={{ maxWidth: 480, display: 'flex', flexDirection: 'column', gap: 12 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3>
+                {legalModal === 'privacy'
+                  ? 'Política de Privacidad'
+                  : legalModal === 'cookies'
+                    ? 'Uso de Cookies y Sesión Google'
+                    : 'Términos de Uso'}
+              </h3>
+              <button type="button" className="icon-btn" onClick={() => setLegalModal(null)}>
+                <X size={15} />
+              </button>
+            </div>
+            {legalModal === 'privacy' && (
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 8, lineHeight: 1.55 }}>
+                <p>En <strong>TRAMA</strong> respetamos tu privacidad. Cuando inicias sesión con Google o correo electrónico, únicamente guardamos tu nombre visible, correo de autenticación, avatar, código de país aproximado, lista de amigos y estadísticas de juego (Trofeos, victorias, derrotas y monedas) en Firebase.</p>
+                <p>No vendemos ni compartimos tus datos con terceros con fines publicitarios.</p>
+              </div>
+            )}
+            {legalModal === 'cookies' && (
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 8, lineHeight: 1.55 }}>
+                <p>TRAMA utiliza cookies técnicas esenciales y almacenamiento local (<code>localStorage</code> / IndexedDB) exclusivamente para:</p>
+                <p>• Mantener activa tu sesión de <strong>Google Sign-In / Firebase Authentication</strong>.</p>
+                <p>• Guardar tu perfil, cosméticos, idioma y estado de partidas en tiempo real.</p>
+              </div>
+            )}
+            {legalModal === 'terms' && (
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 8, lineHeight: 1.55 }}>
+                <p>TRAMA es un juego web gratuito de estrategia abstracta 9×9. Al jugar aceptas competir de forma justa en salas públicas, privadas y Ranked.</p>
+                <p>Nos reservamos el derecho de moderar nombres ofensivos o cuentas que manipulen el Ranking.</p>
+              </div>
+            )}
+            <button type="button" className="btn-cta" onClick={() => setLegalModal(null)}>
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!cookieAccepted && screen !== 'game' && (
+        <div className="cookie-banner" role="dialog" aria-label="Consentimiento de cookies">
+          <div style={{ flex: 1, minWidth: 220, lineHeight: 1.45 }}>
+            Usamos cookies esenciales para mantener tu sesión de <strong>Google</strong> y guardar tu progreso.{' '}
+            <button
+              type="button"
+              style={{ color: '#6ee7b7', textDecoration: 'underline', fontWeight: 600 }}
+              onClick={() => setLegalModal('cookies')}
+            >
+              Ver Cookies y Privacidad
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn-cta"
+            style={{ width: 'auto', padding: '7px 14px', fontSize: '0.8rem' }}
+            onClick={() => {
+              setCookieAccepted(true);
+              try {
+                localStorage.setItem('trama_cookies_accepted', '1');
+              } catch {
+                // Ignorar
+              }
+            }}
+          >
+            Aceptar
+          </button>
         </div>
       )}
 

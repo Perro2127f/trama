@@ -66,16 +66,17 @@ export async function fetchLeaderboard(currentProfile: PlayerProfile): Promise<R
           }
           // Estricto: solo cuentas reales registradas
           if (typeof p.elo === 'number' && p.name) {
+            const isMe = uid === currentProfile.id;
             entries.push({
               id: uid,
-              name: p.name,
-              avatar: p.avatar ?? 'shield',
-              elo: p.elo,
-              countryCode: p.countryCode,
-              wins: p.wins ?? 0,
-              gamesPlayed: p.gamesPlayed ?? 0,
-              equippedTitle: p.equippedTitle,
-              isCurrentUser: uid === currentProfile.id,
+              name: isMe ? currentProfile.name : p.name,
+              avatar: isMe ? currentProfile.avatar : p.avatar ?? 'shield',
+              elo: isMe ? currentProfile.elo : p.elo,
+              countryCode: isMe ? currentProfile.countryCode : p.countryCode,
+              wins: isMe ? currentProfile.wins : p.wins ?? 0,
+              gamesPlayed: isMe ? currentProfile.gamesPlayed : p.gamesPlayed ?? 0,
+              equippedTitle: isMe ? currentProfile.equippedTitle : p.equippedTitle,
+              isCurrentUser: isMe,
             });
           }
         }
@@ -136,16 +137,17 @@ export function subscribeLeaderboard(
       >;
       for (const [uid, p] of Object.entries(data)) {
         if (p && p.isRegistered === true && typeof p.elo === 'number' && p.name) {
+          const isMe = uid === currentProfile.id;
           entries.push({
             id: uid,
-            name: p.name,
-            avatar: p.avatar ?? 'shield',
-            elo: p.elo,
-            countryCode: p.countryCode,
-            wins: p.wins ?? 0,
-            gamesPlayed: p.gamesPlayed ?? 0,
-            equippedTitle: p.equippedTitle,
-            isCurrentUser: uid === currentProfile.id,
+            name: isMe ? currentProfile.name : p.name,
+            avatar: isMe ? currentProfile.avatar : p.avatar ?? 'shield',
+            elo: isMe ? currentProfile.elo : p.elo,
+            countryCode: isMe ? currentProfile.countryCode : p.countryCode,
+            wins: isMe ? currentProfile.wins : p.wins ?? 0,
+            gamesPlayed: isMe ? currentProfile.gamesPlayed : p.gamesPlayed ?? 0,
+            equippedTitle: isMe ? currentProfile.equippedTitle : p.equippedTitle,
+            isCurrentUser: isMe,
           });
         }
       }
