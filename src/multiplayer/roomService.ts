@@ -41,6 +41,8 @@ export interface OnlineRoom {
   guest: OnlinePlayerInfo | null;
   state: GameState;
   emote?: RoomEmote;
+  rematchVotes?: { 1?: boolean; 2?: boolean } | null;
+  rematchDeclinedBy?: PlayerId | null;
   updatedAt: number;
 }
 
@@ -612,20 +614,50 @@ export function subscribeRoomPresence(
   };
 }
 
-/** Reinicia una sala privada (amigos) para jugar la revancha de inmediato. */
-export async function rematchPrivateRoom(room: OnlineRoom): Promise<GameState> {
+/** Solicita o acepta la revancha en una sala privada; inicia solo cuando ambos aceptan. */
+export async function requestPrivateRematch(room: OnlineRoom, myRole: PlayerId): Promise<boolean> {
   const db = assertDbReady();
-  const nextState = createRandomStartState({
-    variant: room.state.variant,
-    wallsPerPlayer: room.state.variant === 'no-walls' ? 0 : 10,
-    initialTimeMs: 5 * 60 * 1000,
-    incrementMs: room.state.incrementMs ?? 3 * 1000,
+  const roomRef = ref(db, `rooms/${room.code}`);
+  const snap = await get(roomRef);
+  if (!snap.exists()) throw new Error('La sala ya no existe.');
+  const latest = snap.val() as OnlineRoom;
+  if (latest.rematchDeclinedBy) {
+    throw new Error('Tu rival volvió al inicio.');
+  }
+
+  const enemyRole: PlayerId = myRole === 1 ? 2 : 1;
+  const enemyAccepted = Boolean(latest.rematchVotes?.[enemyRole]);
+
+  if (enemyAccepted) {
+    const nextState = createRandomStartState({
+      variant: latest.state.variant,
+      wallsPerPlayer: latest.state.variant === 'no-walls' ? 0 : 10,
+      initialTimeMs: 5 * 60 * 1000,
+      incrementMs: latest.state.incrementMs ?? 3 * 1000,
+    });
+    const cleanState = JSON.parse(JSON.stringify(nextState));
+    await update(roomRef, {
+      status: 'playing',
+      state: cleanState,
+      rematchVotes: null,
+      rematchDeclinedBy: null,
+      updatedAt: Date.now(),
+    });
+    return true;
+  }
+
+  await update(ref(db, `rooms/${room.code}/rematchVotes`), {
+    [myRole]: true,
   });
-  const cleanState = JSON.parse(JSON.stringify(nextState));
-  await update(ref(db, `rooms/${room.code}`), {
-    status: 'playing',
-    state: cleanState,
+  return false;
+}
+
+/** Avisa al rival que saliste al inicio y ya no habrá revancha en esta sala. */
+export async function declinePrivateRematch(code: string, myRole: PlayerId): Promise<void> {
+  const db = getRealtimeDb();
+  if (!db) return;
+  await update(ref(db, `rooms/${code}`), {
+    rematchDeclinedBy: myRole,
     updatedAt: Date.now(),
-  });
-  return nextState;
+  }).catch(() => {});
 }

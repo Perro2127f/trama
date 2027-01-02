@@ -6,6 +6,7 @@ import {
   Bug,
   Check,
   Coins,
+  Copy,
   Cpu,
   Crown,
   Flag,
@@ -68,6 +69,7 @@ import {
   applySeasonRolloverIfNeeded,
   buyOrEquipShopItem,
   loadProfile,
+  lookupFriendByCode,
   recordMatchResult,
   removeFriendFromProfile,
   resetProfile,
@@ -100,10 +102,11 @@ import {
   RoomEmote,
   cancelRankedSearch,
   createPrivateRoom,
+  declinePrivateRematch,
   findOrCreateRankedMatch,
   joinPrivateRoom,
   pushRoomState,
-  rematchPrivateRoom,
+  requestPrivateRematch,
   sendRoomEmote,
   subscribeOnlineCount,
   subscribeRoomPresence,
@@ -1652,36 +1655,7 @@ export const App: React.FC = () => {
                           </div>
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        {!entry.isCurrentUser && (
-                          <button
-                            type="button"
-                            className="mode-chip"
-                            style={{ padding: '4px 8px', fontSize: '0.72rem' }}
-                            onClick={() => {
-                              const already = (profile.friends ?? []).some((f) => f.uid === entry.id);
-                              if (already) {
-                                showToast(`${entry.name} ya está en tus amigos.`);
-                                return;
-                              }
-                              const next = addFriendToProfile(profile, {
-                                uid: entry.id,
-                                name: entry.name,
-                                avatar: entry.avatar,
-                                countryCode: entry.countryCode,
-                                elo: entry.elo,
-                                addedAt: Date.now(),
-                              });
-                              setProfile(next);
-                              showToast(`${entry.name} agregado a Amigos.`);
-                            }}
-                          >
-                            <UserPlus size={12} />{' '}
-                            {(profile.friends ?? []).some((f) => f.uid === entry.id) ? 'Amigo' : 'Agregar'}
-                          </button>
-                        )}
-                        <span className="elo-badge">{entry.elo}</span>
-                      </div>
+                      <span className="elo-badge">{entry.elo}</span>
                     </div>
                   );
                 })
@@ -1712,38 +1686,68 @@ export const App: React.FC = () => {
               </button>
             </div>
 
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: '#071b14',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                  Tu código personal de amigo (permanente)
+                </div>
+                <div style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '0.08em', color: '#6ee7b7' }}>
+                  {profile.friendCode ?? 'Inicia sesión para activar'}
+                </div>
+              </div>
+              {profile.friendCode && (
+                <button
+                  type="button"
+                  className="btn-dark"
+                  style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(profile.friendCode!);
+                    showToast(`Código ${profile.friendCode} copiado.`);
+                  }}
+                >
+                  <Copy size={13} /> Copiar
+                </button>
+              )}
+            </div>
+
             <form
               style={{ display: 'flex', gap: 8 }}
               onSubmit={(e) => {
                 e.preventDefault();
                 const q = friendQuery.trim();
                 if (!q) return;
-                const found = rankingEntries.find(
-                  (r) =>
-                    !r.isCurrentUser &&
-                    (r.name.toLowerCase() === q.toLowerCase() || r.id.toLowerCase() === q.toLowerCase())
-                );
-                if (!found) {
-                  showToast('Jugador no encontrado en el Ranking activo.');
+                if (profile.friendCode && q.toUpperCase() === profile.friendCode.toUpperCase()) {
+                  showToast('Ese es tu propio código.');
                   return;
                 }
-                const next = addFriendToProfile(profile, {
-                  uid: found.id,
-                  name: found.name,
-                  avatar: found.avatar,
-                  countryCode: found.countryCode,
-                  elo: found.elo,
-                  addedAt: Date.now(),
+                void lookupFriendByCode(q).then((found) => {
+                  if (!found || found.uid === profile.id) {
+                    showToast('Código de amigo no encontrado.');
+                    return;
+                  }
+                  const next = addFriendToProfile(profile, found);
+                  setProfile(next);
+                  setFriendQuery('');
+                  showToast(`${found.name} agregado a Amigos.`);
                 });
-                setProfile(next);
-                setFriendQuery('');
-                showToast(`${found.name} agregado a Amigos.`);
               }}
             >
               <input
                 className="input-field"
-                style={{ flex: 1 }}
-                placeholder="Buscar amigo por nombre exacto del Ranking..."
+                style={{ flex: 1, textTransform: 'uppercase' }}
+                placeholder="Ingresa código de amigo (ej. TRM-A7K9P2)"
                 value={friendQuery}
                 onChange={(e) => setFriendQuery(e.target.value)}
               />
@@ -2227,6 +2231,19 @@ export const App: React.FC = () => {
                 {profile.winStreak > 0 ? ` · Racha x${profile.winStreak}` : ''}
               </div>
             )}
+            {matchMode === 'online-private' && onlineRoom && (
+              <>
+                {onlineRoom.rematchDeclinedBy ? (
+                  <div style={{ fontSize: '0.8rem', color: '#f87171', fontWeight: 600 }}>
+                    Tu rival volvió al inicio (no se puede jugar revancha).
+                  </div>
+                ) : onlineRoom.rematchVotes?.[myOnlineRole === 1 ? 2 : 1] ? (
+                  <div style={{ fontSize: '0.82rem', color: '#6ee7b7', fontWeight: 700 }}>
+                    ¡Tu rival solicita revancha! Pulsa Aceptar Revancha para jugar.
+                  </div>
+                ) : null}
+              </>
+            )}
             <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
               {(matchMode === 'local' || matchMode === 'ai') && (
                 <button type="button" className="btn-cta" style={{ flex: 1 }} onClick={() => startLocalOrAI(matchMode, gameState.variant)}>
@@ -2238,16 +2255,41 @@ export const App: React.FC = () => {
                   type="button"
                   className="btn-cta"
                   style={{ flex: 1 }}
+                  disabled={
+                    Boolean(onlineRoom.rematchDeclinedBy) ||
+                    Boolean(onlineRoom.rematchVotes?.[myOnlineRole])
+                  }
                   onClick={() => {
-                    void rematchPrivateRoom(onlineRoom).catch((err) =>
-                      showToast(err instanceof Error ? err.message : 'No se pudo iniciar la revancha.')
-                    );
+                    void requestPrivateRematch(onlineRoom, myOnlineRole)
+                      .then((started) => {
+                        if (!started) showToast('Solicitud de revancha enviada al rival.');
+                      })
+                      .catch((err) =>
+                        showToast(err instanceof Error ? err.message : 'No se pudo iniciar la revancha.')
+                      );
                   }}
                 >
-                  Revancha
+                  {onlineRoom.rematchDeclinedBy
+                    ? 'Rival salió'
+                    : onlineRoom.rematchVotes?.[myOnlineRole]
+                      ? 'Esperando rival...'
+                      : onlineRoom.rematchVotes?.[myOnlineRole === 1 ? 2 : 1]
+                        ? 'Aceptar Revancha'
+                        : 'Revancha'}
                 </button>
               )}
-              <button type="button" className="btn-dark" style={{ flex: 1 }} onClick={() => setScreen('home')}>
+              <button
+                type="button"
+                className="btn-dark"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  if (matchMode === 'online-private' && onlineRoom) {
+                    void declinePrivateRematch(onlineRoom.code, myOnlineRole);
+                  }
+                  setOnlineRoom(null);
+                  setScreen('home');
+                }}
+              >
                 Volver al Inicio
               </button>
             </div>

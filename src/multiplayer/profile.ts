@@ -80,6 +80,17 @@ export interface PlayerProfile {
   draws: number;
   history: MatchRecord[];
   friends?: FriendEntry[];
+  friendCode?: string;
+}
+
+const FRIEND_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateFriendCode(): string {
+  let code = 'TRM-';
+  for (let i = 0; i < 6; i++) {
+    code += FRIEND_CODE_CHARS[Math.floor(Math.random() * FRIEND_CODE_CHARS.length)];
+  }
+  return code;
 }
 
 const STORAGE_KEY = 'trama_player_profile_v5';
@@ -119,6 +130,8 @@ export function loadProfile(): PlayerProfile {
           losses: parsed.losses ?? 0,
           draws: parsed.draws ?? 0,
           history: Array.isArray(parsed.history) ? parsed.history : [],
+          friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+          friendCode: parsed.friendCode ?? generateFriendCode(),
         };
       }
     }
@@ -215,12 +228,21 @@ async function syncProfileToCloud(profile: PlayerProfile): Promise<void> {
         draws: profile.draws,
         history: profile.history.slice(0, 20),
         friends: profile.friends ?? [],
+        friendCode: profile.friendCode ?? generateFriendCode(),
         updatedAt: Date.now(),
       })
     );
 
     // Usar update() para no sobrescribir nodos hijos como `progress`
     await update(ref(db, `players/${user.uid}`), payload);
+    const codeKey = payload.friendCode as string;
+    await update(ref(db, `friendCodes/${codeKey}`), {
+      uid: user.uid,
+      name: profile.name,
+      avatar: profile.avatar,
+      countryCode: profile.countryCode ?? 'PE',
+      elo: profile.elo,
+    });
   } catch {
     // Sincronización silenciosa
   }
@@ -265,6 +287,7 @@ export function subscribeToCloudProfile(
       draws: cloud.draws ?? 0,
       history: Array.isArray(cloud.history) ? cloud.history : [],
       friends: Array.isArray(cloud.friends) ? cloud.friends : localFallback.friends ?? [],
+      friendCode: cloud.friendCode ?? localFallback.friendCode ?? generateFriendCode(),
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -327,6 +350,7 @@ export async function syncOrLoadCloudProfile(
         draws: cloud.draws ?? 0,
         history: Array.isArray(cloud.history) ? cloud.history : [],
         friends: Array.isArray(cloud.friends) ? cloud.friends : localFallback.friends ?? [],
+        friendCode: cloud.friendCode ?? localFallback.friendCode ?? generateFriendCode(),
       };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -518,4 +542,55 @@ export function removeFriendFromProfile(profile: PlayerProfile, uid: string): Pl
   };
   saveProfile(updated);
   return updated;
+}
+
+/** Busca un jugador en Firebase por su código personal permanente (ej. TRM-ABC123). */
+export async function lookupFriendByCode(rawCode: string): Promise<FriendEntry | null> {
+  const db = getRealtimeDb();
+  if (!db) return null;
+  const cleaned = rawCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return null;
+  const normalized = cleaned.startsWith('TRM-') ? cleaned : `TRM-${cleaned}`;
+
+  try {
+    const snap = await get(ref(db, `friendCodes/${normalized}`));
+    if (!snap.exists()) return null;
+    const data = snap.val() as {
+      uid: string;
+      name: string;
+      avatar?: AvatarId;
+      countryCode?: string;
+      elo?: number;
+    };
+    if (!data?.uid || !data?.name) return null;
+
+    // Intentar leer estadísticas actualizadas del jugador
+    let live = data;
+    try {
+      const playerSnap = await get(ref(db, `players/${data.uid}`));
+      if (playerSnap.exists()) {
+        const p = playerSnap.val() as Partial<PlayerProfile>;
+        live = {
+          uid: data.uid,
+          name: p.name ?? data.name,
+          avatar: p.avatar ?? data.avatar ?? 'shield',
+          countryCode: p.countryCode ?? data.countryCode,
+          elo: typeof p.elo === 'number' ? p.elo : data.elo ?? 0,
+        };
+      }
+    } catch {
+      // Usar fallback de friendCodes
+    }
+
+    return {
+      uid: live.uid,
+      name: live.name,
+      avatar: (live.avatar as AvatarId) ?? 'shield',
+      countryCode: live.countryCode,
+      elo: live.elo ?? 0,
+      addedAt: Date.now(),
+    };
+  } catch {
+    return null;
+  }
 }
