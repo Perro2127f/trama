@@ -1,0 +1,19 @@
+# TRAMA — Quoridor Online 9x9
+
+> Juego web gratuito de estrategia abstracta 1v1 y 2v2 estilo Quoridor en tablero 9x9 con caminos, muros y partidas en tiempo real.
+
+## Modos de juego
+- **Arena Competitiva (Ranked 1v1)**: Emparejamiento en tiempo real por Trofeos con temporadas cada 2 meses y ligas globales.
+- **Práctica vs IA**: Motor táctico con búsqueda profunda y evaluación heurística de rutas y muros.
+- **Pasar y Jugar (Local 2P)**: Duelo en el mismo dispositivo.
+- **Salas Públicas y Privadas**: Partidas con código de 5 caracteres en variantes Clásico, Blitz Centro, 2 vs 2, Caza de Corona y Rey de la Colina.
+
+## Reglas principales
+- Tablero de 9x9 casillas.
+- Cada jugador comienza en el centro de su fila inicial con 10 muros.
+- Por turno puedes mover tu peón una casilla ortogonal (o saltar sobre un peón adyacente) o colocar un muro horizontal o vertical.
+- Ningún muro puede encerrar completamente a un jugador sin camino hacia su fila meta.
+
+## Enlaces
+- [Inicio](https://trama-nu-blue.vercel.app/): Jugar online en navegador (móvil y escritorio).
+- [Sitemap](https://trama-nu-blue.vercel.app/sitemap.xml): Mapa del sitio XML.

@@ -1,0 +1,20 @@
+{
+  "version": "1.0",
+  "name": "TRAMA",
+  "description": "Juego web gratuito estilo Quoridor de estrategia abstracta 1v1 y 2v2 en tablero 9x9 con caminos, muros, Ranked por Trofeos e IA.",
+  "url": "https://trama-nu-blue.vercel.app/",
+  "resources": [
+    {
+      "name": "Aplicación Web TRAMA",
+      "type": "web_application",
+      "url": "https://trama-nu-blue.vercel.app/",
+      "description": "Interfaz principal para jugar Quoridor online 1v1, vs IA, salas privadas y ranking mundial."
+    },
+    {
+      "name": "Documentación para LLMs",
+      "type": "llms_txt",
+      "url": "https://trama-nu-blue.vercel.app/llms.txt",
+      "description": "Resumen estructurado de reglas, modos de juego y enlaces de TRAMA."
+    }
+  ]
+}

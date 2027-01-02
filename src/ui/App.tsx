@@ -1120,10 +1120,10 @@ export const App: React.FC = () => {
               {/* Salas Privadas */}
               <section className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <h3 style={{ fontSize: '1rem' }}>
+                  <h2 style={{ fontSize: '1rem' }}>
                     {t.privateRooms}{' '}
                     {onlineRoom && <span style={{ color: 'var(--success)' }}>●</span>}
-                  </h3>
+                  </h2>
                   <button
                     type="button"
                     className="btn-dark"
@@ -1208,10 +1208,10 @@ export const App: React.FC = () => {
               {/* Salas Públicas en tiempo real */}
               <section className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <h3 style={{ fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <h2 style={{ fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 7 }}>
                     {t.publicRooms} ({publicRooms.length})
                     <span className="online-dot" title={t.realtime} />
-                  </h3>
+                  </h2>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{t.realtime}</span>
                 </div>
 
@@ -1267,7 +1267,7 @@ export const App: React.FC = () => {
               {/* Tu Equipamiento */}
               <section className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ fontSize: '1rem' }}>Tu Equipamiento</h3>
+                  <h2 style={{ fontSize: '1rem' }}>Tu Equipamiento</h2>
                   <span className="elo-badge" style={{ fontSize: '0.72rem' }}>
                     {myLeague.name}
                   </span>
@@ -1322,10 +1322,10 @@ export const App: React.FC = () => {
               {/* Misiones Diarias + Calendario 30 días + Logros */}
               <section className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, gap: 8 }}>
-                  <h3 style={{ fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <h2 style={{ fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 7 }}>
                     <Target size={17} color="#34d399" />
                     {t.quests} ({quests.filter((q) => q.progress >= q.target).length}/{quests.length})
-                  </h3>
+                  </h2>
                   <button
                     type="button"
                     className="coins-pill"
@@ -1397,7 +1397,7 @@ export const App: React.FC = () => {
               {/* Top Jugadores */}
               <section className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <h3 style={{ fontSize: '1rem' }}>Top Jugadores</h3>
+                  <h2 style={{ fontSize: '1rem' }}>Top Jugadores</h2>
                   <button
                     type="button"
                     style={{ fontSize: '0.78rem', color: 'var(--accent-hover)', fontWeight: 600 }}
